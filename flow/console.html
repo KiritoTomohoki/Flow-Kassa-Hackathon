@@ -1,0 +1,61 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flow · Белый зал</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:24px;max-width:960px;background:#faf9f5;color:#182b27;font:17px/1.5 system-ui;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+header,article,.stats{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:2px solid;padding-bottom:14px}header b{font:italic bold 38px Georgia}
+h1{font:clamp(32px,6vw,56px)/1.1 Georgia;margin-bottom:8px}h2{margin:34px 0 6px;font-size:21px}article{padding:14px 0;border-top:1px solid #c9cec7}article span{flex:1 1 240px}small{display:block;color:#465951}
+button,a,textarea{font:inherit;border-radius:6px;padding:10px 15px}button,a{background:#135747;color:white;cursor:pointer;border:0}button:hover,a:hover{background:#08372c}button:disabled{opacity:.55}textarea{width:100%;margin:12px 0} :focus-visible{outline:3px solid #ac470a;outline-offset:3px}
+.stats{background:#e1eee3;padding:20px;margin-top:24px;justify-content:space-between}.stats b{display:block;font-size:clamp(22px,4vw,34px)}#error{color:#992c14}::selection{background:#ffdf98}
+</style>
+<header><b>Flow</b><span id="mode"></span></header><p id="error" role="alert"></p>
+<h1>Белый зал</h1><div id="info"></div>
+<form hidden><label>Сообщение студии<textarea required maxlength="1500"></textarea></label><button>Отправить</button></form><main></main>
+<script>
+const $=s=>document.querySelector(s),token=new URLSearchParams(location.hash.slice(1)).get('token')
+if(token){sessionStorage.token=token;history.replaceState(null,'',location.pathname)}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const rub=n=>(n/100).toLocaleString('ru')+' ₽',time=s=>new Date(s).toLocaleTimeString('ru',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'})
+const slot=x=>time(x.start)+'–'+time(x.end),row=(s,a='')=>'<article><span>'+s+'</span>'+a+'</article>'
+const btn=(p,t,status='')=>'<button data-path="'+esc(p)+'" data-status="'+status+'">'+t+'</button>'
+const labels={confirmed:'Подтверждено',held:'Резерв',canceled:'Отменено',expired:'Срок истёк',pending:'Ожидаем оплату или подтверждение',paid:'Оплачено',unknown:'Нужна сверка',requested:'Ждёт одобрения',succeeded:'Возвращено',manual:'Проверить вручную'}
+async function api(path,body){
+ const r=await fetch('/api/v1/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+sessionStorage.token,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(body)})
+ const data=await r.json();if(!r.ok)throw Error(data.detail);return data
+}
+let previous='',busy=false
+async function render(){
+ const s=await api('state'),admin=s.role==='admin',c=s.customer_id
+ $('#mode').textContent=s.branch_id+' / '+(c||'Администратор')+' · Оплата '+s.gateway+' · Агент '+s.agent
+ $('#info').textContent=rub(s.hourly)+'/час · Предоплата '+s.deposit_percent+'% · Москва'+(s.bookings.length?' · '+new Date(s.bookings[0].start).toLocaleDateString('ru',{timeZone:'Europe/Moscow'}):'')
+ if(!admin&&$('form').hidden){$('form').hidden=false;$('textarea').value=c==='alex'?'Если после нас будет свободно, продлите ещё на час':'Нужен белый фон с 17:00 на два часа до 4 000 ₽'}
+ let h=''
+ if(admin){
+ const r=await api('report')
+ h='<div class="stats">'+[['Занято заново',r.hours+' ч'],['Стоимость',rub(r.total)],['Поступило',rub(r.received)],['Остаток',rub(r.balance)]].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div>'
+ h+='<p>Возврат по исходной брони отдельно · '+rub(r.refunded)+'</p>'
+ for(const x of r.rows)h+=row(slot(x)+' · '+esc(x.customer_id)+' · остаток '+rub(x.balance)+'<small>От отмены до оплаты '+x.seconds_to_paid+' с · '+esc(x.source_id)+' → '+esc(x.id.slice(0,8))+'</small>')
+ }
+ h+='<h2>Расписание</h2>';if(admin&&s.bookings.some(x=>x.id==='old'&&x.status==='canceled'))h+='<p>Освободилось 16:00–19:00. Ниже видны резервы и подтверждённые записи.</p>'
+ for(const x of s.bookings)h+=row('<strong>'+slot(x)+'</strong> · '+esc(x.customer_id)+' · '+labels[x.status],admin&&x.id==='old'&&x.status==='confirmed'?btn('bookings/old/cancel','Отменить бронь'):'')
+ for(const x of s.refunds)h+=row('Возврат '+rub(x.amount)+' · '+labels[x.status],admin&&x.status==='requested'?btn('refunds/'+x.id+'/approve','Одобрить возврат'):'')
+ h+='<h2>Переписка</h2>'
+ for(const m of s.messages)h+=row(esc(m.customer_id)+' · '+esc(m.text)+'<small>'+esc(m.reply)+'</small>')
+ for(const x of s.offers.filter(x=>x.status==='open'))h+=row('<strong>'+slot(x)+' · '+rub(x.total)+'</strong> · сейчас '+rub(x.due)+'<small>'+esc(x.customer_id)+' · '+esc(x.reason)+'</small>',admin?'':btn('offers/'+x.id+'/accept','Принять'))
+ for(const x of s.checkouts){
+ const p='checkouts/'+x.id+'/',active=['pending','unknown'].includes(x.status)
+ let a=btn(p+'refresh','Сверить')
+ if(active&&!admin&&s.gateway==='fixture')for(const [k,v] of [['paid','Оплатить в симуляторе'],['expired','Истечение'],['canceled','Отказ']])a+=btn(p+'simulate',v,k)
+ if(active&&x.url&&!admin)a+='<a target="_blank" rel="noreferrer" href="'+esc(x.url)+'">Открыть счёт</a>'
+ h+=row(esc(x.customer_id)+' · '+rub(x.amount)+' · '+labels[x.status]+'<small>Бронь '+esc(x.booking_id.slice(0,8))+' · платёж '+esc(x.payment_id?.slice(0,10)||'ожидается')+' · чек '+esc(x.receipt_status==='unknown'?'нет данных':x.receipt_status)+(x.review_required?' · нужна проверка администратора':'')+'</small>',a)
+ }
+ if(previous!==h){$('main').innerHTML=h;previous=h}
+}
+function fail(e){$('#error').textContent=e.message}
+async function send(button,path,body){
+ if(busy)return;busy=true;button.disabled=true;$('#error').textContent=''
+ try{await api(path,body);if(path==='messages')$('textarea').value='';await render()}catch(e){fail(e)}finally{busy=false;button.disabled=false}
+}
+$('form').onsubmit=e=>{e.preventDefault();send($('form button'),'messages',{text:$('textarea').value})}
+$('main').onclick=e=>{const b=e.target;if(b.dataset.path)send(b,b.dataset.path,b.dataset.status?{status:b.dataset.status}:{})}
+render().catch(fail);setInterval(()=>{if(!busy)render().catch(fail)},1000)
+</script></html>

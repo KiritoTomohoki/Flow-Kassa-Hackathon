@@ -51,3 +51,8 @@ GET /report (admin)
 ```
 report.rows = подтверждённые новые bookings плюс balance, seconds_to_paid.
 refunds как в state. Брони held/confirmed/canceled, предложения open/accepted/closed.
+
+Если ответ создания потерян до записи внешнего ID, ядро в MCP-режиме
+вызывает только необязательные асинхронные recover_checkout(ctx, operation_id)
+или recover_refund(ctx, operation_id). Они возвращают соответствующий DTO
+по журналу без повторной отправки. Без такой возможности нужна ручная сверка.

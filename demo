@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+payment_secret=${YOOKASSA_MCP_TOKEN:-}
+unset YOOKASSA_MCP_TOKEN
+cd "$(dirname "$0")"
+umask 077
+if [ ! -x .venv/bin/python ]; then
+  py=${PYTHON:-python3}
+  if [ -z "${PYTHON:-}" ] && command -v python3.14 >/dev/null; then py=python3.14; fi
+  "$py" -m venv .venv
+fi
+set -- -r requirements.txt
+for f in flow/payments/requirements.txt flow/agent/requirements.txt; do
+  if [ -f "$f" ]; then set -- "$@" -r "$f"; fi
+done
+.venv/bin/python -m pip install -q "$@"
+if [ "${FLOW_GATEWAY:-fixture}" = mcp ]; then export YOOKASSA_MCP_TOKEN="$payment_secret"; fi
+unset payment_secret
+exec .venv/bin/python -m flow.launch
