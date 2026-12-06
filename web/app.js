@@ -131,7 +131,9 @@ function renderAdmin(s, r) {
   put("#rules", rules(s));
   put("#stats", [["Занято заново из 3 ч", r.hours + " ч", ""], ["Стоимость новых броней", rub(r.total), ""], ["Поступило", rub(r.received), "in"], ["Остаток к доплате", rub(r.balance), "debt"]]
     .map(([k, v, c]) => `<div class="stat ${c}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join(""));
-  put("#refunded", `Возврат исходной предоплаты считается отдельно от новых поступлений: возвращено ${rub(r.refunded)}.`);
+  const dur = (sec) => sec >= 60 ? `${Math.floor(sec / 60)} мин ${sec % 60} с` : `${sec} с`;
+  const speed = r.rows.length ? ` От отмены до подтверждённой оплаты: ${r.rows.map((y) => `${esc(name(y.customer_id))} ${dur(y.seconds_to_paid)}`).join(", ")}.` : "";
+  put("#refunded", `Возврат исходной предоплаты считается отдельно от новых поступлений: возвращено ${rub(r.refunded)}.${speed}`);
   put("#strip", hoursStrip(s));
   put("#journal", journal(s));
   const freed = s.bookings.some((x) => x.id === "old" && x.status === "canceled");
