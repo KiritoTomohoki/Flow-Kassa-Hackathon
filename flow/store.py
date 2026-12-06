@@ -42,6 +42,12 @@ def span(d, x):
     return hm(d, x["start"]) + "–" + hm(d, x["end"])
 
 
+def short(pid):
+    """Provider IDs share time-based prefixes: keep the head and the tail."""
+    pid = str(pid or "")
+    return pid if len(pid) <= 16 else pid[:11] + "…" + pid[-4:]
+
+
 def event(d, kind, text, customer=None):
     """Decision journal for the screen: input, decision, call and outcome. No secrets."""
     log = d.setdefault("events", [])

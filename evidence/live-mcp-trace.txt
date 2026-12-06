@@ -1,0 +1,35 @@
+# Журнал адаптера MCP, тестовый магазин 1548828, 06.12.2026 (UTC). ref = sha256(provider_id)[:10], без ссылок, контактов и заголовков.
+2026-12-06T06:57:55Z mode=mcp tool=create_invoice ref=d9b5fc55b5 checkout=pending
+2026-12-06T06:58:35Z mode=mcp tool=get_invoice ref=d9b5fc55b5 checkout=pending receipt=unknown
+2026-12-06T06:59:20Z mode=mcp tool=get_invoice ref=d9b5fc55b5 checkout=pending receipt=unknown
+2026-12-06T06:59:45Z mode=mcp tool=get_invoice ref=d9b5fc55b5 checkout=pending receipt=unknown
+2026-12-06T07:00:05Z mode=mcp tool=get_invoice ref=d9b5fc55b5 checkout=paid receipt=pending
+2026-12-06T07:00:52Z mode=mcp tool=create_invoice ref=d5b2bef776 checkout=pending
+2026-12-06T07:00:56Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:00:59Z mode=mcp tool=create_invoice ref=ee51828eea checkout=pending
+2026-12-06T07:01:02Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:01:04Z mode=mcp tool=get_invoice ref=ee51828eea checkout=pending receipt=unknown
+2026-12-06T07:01:10Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:01:13Z mode=mcp tool=get_invoice ref=ee51828eea checkout=pending receipt=unknown
+2026-12-06T07:01:27Z mode=mcp tool=get_invoice ref=ee51828eea checkout=pending receipt=unknown
+2026-12-06T07:01:31Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:01:34Z mode=mcp tool=get_invoice ref=ee51828eea checkout=pending receipt=unknown
+2026-12-06T07:01:39Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:01:42Z mode=mcp tool=get_invoice ref=ee51828eea checkout=pending receipt=unknown
+2026-12-06T07:01:47Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:02:21Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:02:25Z mode=mcp tool=get_invoice ref=ee51828eea checkout=paid receipt=succeeded
+2026-12-06T07:02:38Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:02:41Z mode=mcp tool=get_invoice ref=ee51828eea checkout=paid receipt=succeeded
+2026-12-06T07:02:49Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:02:53Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:03:09Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:03:14Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:03:28Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:03:33Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:03:38Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:03:43Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:03:47Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=pending receipt=unknown
+2026-12-06T07:04:02Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=paid receipt=pending
+2026-12-06T07:05:22Z mode=mcp tool=create_refund ref=2a374694a1 refund=succeeded
+2026-12-06T07:06:37Z mode=mcp tool=get_invoice ref=d5b2bef776 checkout=paid receipt=succeeded

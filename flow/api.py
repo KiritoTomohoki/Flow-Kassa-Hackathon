@@ -16,8 +16,8 @@ from contracts.flow_v1 import Clarification, Context
 
 from . import fixtures
 from .calendar import calendar, match, report
-from .finance import find, reconcile, refund, require, reserve
-from .store import Store, event, hm, now, rub, span, stamp, uid
+from .finance import find, reconcile, refresh_receipt, refund, require, reserve
+from .store import Store, event, hm, now, rub, short, span, stamp, uid
 
 
 class Empty(BaseModel):
@@ -51,7 +51,7 @@ def view(d, c, agent, llm):
     if not c:
         # Short provider reference for the operator, as in the journal. Never links.
         for x, raw in zip(state["checkouts"], d["checkouts"]):
-            x["ref"] = (raw["external"] or "")[:8]
+            x["ref"] = short(raw["external"])
     return state
 
 
@@ -126,6 +126,9 @@ def build(path=None, interval=2):
             for x in d["checkouts"]:
                 if x["status"] in ("pending", "unknown"):
                     await reconcile(d, x, g, context(d, x["customer_id"]))
+                    changed = True
+                elif x["status"] == "paid" and x["receipt_status"] == "pending":
+                    await refresh_receipt(d, x, g, context(d, x["customer_id"]))
                     changed = True
             for r in d["refunds"]:
                 if r.get("approved") and r["status"] in ("pending", "unknown"):

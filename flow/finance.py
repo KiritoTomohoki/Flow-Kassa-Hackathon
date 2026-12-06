@@ -7,7 +7,7 @@ from contracts.flow_v1 import CheckoutRequest, RefundRequest
 
 from .calendar import free
 from .payment_process import NotSubmitted
-from .store import day, event, now, rub, span, stamp, uid
+from .store import day, event, now, rub, short, span, stamp, uid
 
 
 def require(condition, code=409):
@@ -151,18 +151,18 @@ async def reconcile(d, x, g, ctx, *, initial=False):
             d["dirty"] = True
         previous, x["status"] = x["status"], v.status
         tool = tools(d, v.kind)
-        ref = v.checkout_id[:8]
+        ref = short(v.checkout_id)
         if created:
             event(
                 d,
                 "mcp",
-                f"{tool[0]} → {v.status}, счёт {ref}…, {rub(x['amount'])}. "
+                f"{tool[0]} → {v.status}, счёт {ref}, {rub(x['amount'])}. "
                 "Решение: часы удерживаются до подтверждённой оплаты",
                 x["customer_id"],
             )
         if v.status != previous and not (created and v.status == "pending"):
             decision = {
-                "paid": f"платёж {str(v.payment_id)[:8]}… сверен, бронь {span(d, b)} "
+                "paid": f"платёж {short(v.payment_id)} сверен, бронь {span(d, b)} "
                 f"подтверждена, поступило {rub(x['amount'])}"
                 + (f", остаток {rub(b['total'] - x['amount'])}" if b["total"] > x["amount"] else ""),
                 "expired": "срок счёта истёк без оплаты, часы освобождены и "
@@ -176,22 +176,50 @@ async def reconcile(d, x, g, ctx, *, initial=False):
             event(
                 d,
                 "receipt",
-                f"Чек: {v.receipt_status}. Оплата засчитана, доставка чека отслеживается отдельно",
+                "Чек: "
+                + {"pending": "в обработке", "canceled": "не доставлен"}.get(
+                    v.receipt_status, v.receipt_status
+                )
+                + ". Оплата засчитана, доставка чека отслеживается отдельно",
                 x["customer_id"],
             )
-    except Exception:
-        if x["status"] != "unknown":
-            event(
-                d,
-                "mcp",
-                "Ответ платёжного сервиса не подтверждён. Решение: часы удерживаются, "
-                "повторный счёт не создаётся, следующая сверка через 2 с",
-                x["customer_id"],
-            )
+    except HTTPException:
+        # The provider answered, but the answer failed verification: never trust it.
+        unverified(d, x, "Ответ ЮKassa не прошёл проверку суммы, магазина или связи с бронью")
         x["status"] = "unknown"
-        # Without a provider ID the outcome is unknown: hold the slot, never resubmit.
+    except Exception:
+        # No answer at all. A failed read does not change the provider state, so an
+        # open invoice stays pending; without a provider ID the outcome is unknown.
+        if not (x["external"] and x["status"] == "pending"):
+            x["status"] = "unknown"
+        unverified(d, x, "Платёжный сервис не ответил вовремя")
         x["review_required"] = not x["external"] and d["gateway"] != "fixture"
+    else:
+        x["stale"] = False
     x["checked_at"] = stamp(now())
+
+
+async def refresh_receipt(d, x, g, ctx):
+    """Receipt delivery is tracked apart from the payment: a paid booking stays paid."""
+    try:
+        v = await g.get_checkout(ctx, x["external"])
+    except Exception:
+        return
+    if v.checkout_id == x["external"] and v.status == "paid" and v.receipt_status != x["receipt_status"]:
+        x["receipt_status"] = v.receipt_status
+        event(d, "receipt", f"Чек по оплате {short(v.payment_id)}: " + {"succeeded": "отправлен", "canceled": "не доставлен, оплата засчитана"}.get(v.receipt_status, v.receipt_status), x["customer_id"])
+
+
+def unverified(d, x, why):
+    if not x.get("stale"):
+        event(
+            d,
+            "mcp",
+            f"{why}. Решение: часы удерживаются, повторный счёт не создаётся, "
+            "сверка повторяется каждые 2 с",
+            x["customer_id"],
+        )
+    x["stale"] = True
 
 
 def tools(d, kind="invoice"):
@@ -285,7 +313,7 @@ async def refund(d, r, g, ctx, save):
                 d,
                 "refund",
                 f"{label} → {v.status}. Возврат {rub(r['amount'])} по исходному платежу "
-                f"{pid[:8]}… одобрен администратором; прошлые возвраты "
+                f"{short(pid)} одобрен администратором; прошлые возвраты "
                 f"{rub(r.get('prior', 0))}. Считается отдельно от новых поступлений",
             )
         r.update(external=v.refund_id, status=v.status)

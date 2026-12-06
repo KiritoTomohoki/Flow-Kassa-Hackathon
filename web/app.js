@@ -83,8 +83,8 @@ function rules(s) {
 const RECEIPT = { succeeded: "чек отправлен", pending: "чек в обработке", canceled: "чек не доставлен, оплата засчитана", failed: "чек не доставлен, оплата засчитана" };
 function checkoutLine(s, x) {
   const src = s.gateway === "fixture" ? "Симулятор" : "ЮKassa";
-  const parts = [x.ref ? `${src}: счёт ${esc(x.ref)}…` : `${src}: счёт ещё не создан`];
-  parts.push(x.payment_id ? "платёж " + esc(x.payment_id.slice(0, 8)) + "…" : "платёж ожидается");
+  const parts = [x.ref ? `${src}: счёт ${esc(x.ref)}` : `${src}: счёт ещё не создан`];
+  parts.push(x.payment_id ? "платёж " + esc(x.payment_id.length > 16 ? x.payment_id.slice(0, 11) + "…" + x.payment_id.slice(-4) : x.payment_id) : "платёж ожидается");
   if (x.status === "paid" && RECEIPT[x.receipt_status]) parts.push(RECEIPT[x.receipt_status]);
   if (x.checked_at) parts.push("сверено в " + esc(clock(x.checked_at)));
   return parts.join(", ");
@@ -110,7 +110,9 @@ function renderGuest(s) {
     if (active && s.gateway === "fixture") a += btn("Оплатить в симуляторе", `checkouts/${x.id}/simulate`, { status: "paid" }, "primary") + btn("Истечение", `checkouts/${x.id}/simulate`, { status: "expired" }) + btn("Отказ", `checkouts/${x.id}/simulate`, { status: "canceled" });
     if (active && x.url && /^https:\/\//.test(x.url)) a += `<a class="btn primary" target="_blank" rel="noreferrer" href="${esc(x.url)}">Открыть тестовую оплату</a>`;
     const unavailable = active && s.gateway !== "fixture" && !x.url ? `<small>Ссылка оплаты пока недоступна. Статус обновится сам.</small>` : "";
-    return `<div class="card"><div class="body"><strong>Счёт ${rub(x.amount)}</strong> ${pill(CHECKOUT, x.status)}
+    const b = s.bookings.find((y) => y.id === x.booking_id);
+    const what = b ? `${esc(span(b))}, стоимость ${rub(b.total)}` + (b.total > x.amount ? `, остаток ${rub(b.total - x.amount)} в студии` : "") : "";
+    return `<div class="card"><div class="body"><strong>Счёт ${rub(x.amount)}</strong> ${pill(CHECKOUT, x.status)}<small>${what}</small>
       <small>${x.status === "paid" ? "Оплата подтверждена ЮKassa, бронь закреплена" : x.status === "pending" ? "Часы удержаны за вами до оплаты. Статус обновится сам" : x.status === "unknown" ? "Проверяем статус, часы удержаны" : "Бронь снята, оплаты не было"}</small>${unavailable}</div><div class="actions">${a}</div></div>`;
   }).join(""));
   const q = $("#quick");
