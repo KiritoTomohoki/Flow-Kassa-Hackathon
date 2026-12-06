@@ -10,8 +10,9 @@ from .trace import LOG
 
 ENDPOINT = "https://mcp.yookassa.ru/hackathon"
 TOOLS = frozenset({
-    "create_invoice", "get_invoice", "create_payment", "get_payment", "get_payments_list",
-    "create_refund", "get_refund", "get_refunds_list", "get_receipts",
+    "create_invoice", "get_invoice", "create_payment", "get_payment",
+    "get_payments", "get_payments_list", "create_refund", "get_refund",
+    "get_refunds", "get_refunds_list", "get_receipts",
 })
 
 
@@ -63,11 +64,15 @@ class McpTransport:
 
 
 async def discover(session):
+    from mcp.types import PaginatedRequestParams
+
     schemas = {}
     seen = set()
     cursor = None
     for _ in range(100):
-        page = await session.list_tools(cursor=cursor)
+        page = await session.list_tools(
+            params=PaginatedRequestParams(cursor=cursor) if cursor is not None else None,
+        )
         for tool in page.tools:
             if tool.name in schemas:
                 raise PaymentError("MCP returned a duplicate tool")

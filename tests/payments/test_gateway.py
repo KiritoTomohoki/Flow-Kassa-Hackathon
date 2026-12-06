@@ -188,8 +188,29 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.gateway = self.reopen(enabled=TOOLS - {"get_payment"}, page_size=1)
         a = await self.paid()
         b = await self.paid(ctx=ANNA, name="second")
-        self.assertEqual((await self.gateway.list_payments(ANNA, b.payment_id))[0].payment_id, b.payment_id)
-        self.assertNotEqual(a.payment_id, b.payment_id)
+        for supported, unavailable in (
+            ("get_payments", "get_payments_list"),
+            ("get_payments_list", "get_payments"),
+        ):
+            with self.subTest(tool=supported):
+                gateway = self.reopen(enabled=TOOLS - {"get_payment", unavailable}, page_size=1)
+                result = await gateway.list_payments(ANNA, b.payment_id)
+                self.assertEqual(result[0].payment_id, b.payment_id)
+                self.assertNotEqual(a.payment_id, b.payment_id)
+                self.assertEqual(gateway.transport.calls, [supported, supported])
+
+    async def test_hackathon_refund_tool_and_cursor_without_public_list_alias(self):
+        self.gateway = self.reopen(
+            enabled=TOOLS - {"get_refunds_list", "get_payments_list"}, page_size=1,
+        )
+        self.assertIn("create_refund", await self.gateway.capabilities(ADMIN))
+        paid = await self.paid()
+        for name in ("one", "two"):
+            await self.gateway.create_refund(ADMIN, refund(name, paid.payment_id))
+        self.gateway.transport.calls.clear()
+        history = await self.gateway.list_refunds(ADMIN, paid.payment_id)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(self.gateway.transport.calls, ["get_refunds", "get_refunds"])
 
     def test_explicit_mode_and_separate_storage(self):
         with patch.dict("os.environ", {}, clear=True), self.assertRaises(PaymentError):

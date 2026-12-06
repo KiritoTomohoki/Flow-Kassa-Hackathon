@@ -17,8 +17,22 @@ CHECKOUT_TOOLS = (
     ("invoice", "create_invoice", "get_invoice"),
     ("payment", "create_payment", "get_payment"),
 )
-PAYMENT_READ = {"get_payment", "get_payments_list"}
-REFUND_TOOLS = {"create_refund", "get_refund", "get_refunds_list"}
+PAYMENT_LIST = ("get_payments", "get_payments_list")
+REFUND_LIST = ("get_refunds", "get_refunds_list")
+PAYMENT_READ = {"get_payment", *PAYMENT_LIST}
+REFUND_MUTATION = {"create_refund", "get_refund"}
+
+
+def list_tool(schemas, names):
+    return next((name for name in names if name in schemas), None)
+
+
+def refund_supported(schemas):
+    return (
+        REFUND_MUTATION <= schemas.keys()
+        and bool(PAYMENT_READ & schemas.keys())
+        and list_tool(schemas, REFUND_LIST) is not None
+    )
 
 
 def identifier(value):
@@ -121,7 +135,7 @@ class Gateway:
         self.check_context(ctx)
         async with self.transport.open(ctx) as tools:
             names = set(tools.schemas)
-            if not REFUND_TOOLS <= names or not PAYMENT_READ & names:
+            if not refund_supported(tools.schemas):
                 names.discard("create_refund")
             return sorted(names)
 
@@ -279,8 +293,11 @@ class Gateway:
             if raw.get("id") != pid:
                 raise ManualReview("Provider returned a different payment ID")
             return self.payment(ctx, raw)
+        name = list_tool(tools.schemas, PAYMENT_LIST)
+        if name is None:
+            raise ManualReview("MCP payment history is unavailable")
         matches = [
-            self.payment(ctx, row) async for row in pages(tools, "get_payments_list", {})
+            self.payment(ctx, row) async for row in pages(tools, name, {})
             if row.get("id") == pid
         ]
         if len(matches) != 1:
@@ -305,9 +322,12 @@ class Gateway:
         return Refund(identifier(raw.get("id")), pid, ctx.shop_id, kopecks(raw), status)
 
     async def read_refunds(self, ctx, tools, pid):
+        name = list_tool(tools.schemas, REFUND_LIST)
+        if name is None:
+            raise ManualReview("MCP refund history is unavailable")
         rows = [
             self.refund(ctx, row, pid)
-            async for row in pages(tools, "get_refunds_list", {"payment_id": pid})
+            async for row in pages(tools, name, {"payment_id": pid})
         ]
         if len({r.refund_id for r in rows}) != len(rows):
             raise ManualReview("MCP returned duplicate refund IDs")
@@ -346,7 +366,7 @@ class Gateway:
             return await self.recover_refund(ctx, request.operation_id)
 
         async with self.transport.open(ctx) as tools:
-            if not REFUND_TOOLS <= tools.schemas.keys() or not PAYMENT_READ & tools.schemas.keys():
+            if not refund_supported(tools.schemas):
                 raise ManualReview("MCP refund unavailable. Administrator action is required")
             args = {
                 "payment_id": pid,

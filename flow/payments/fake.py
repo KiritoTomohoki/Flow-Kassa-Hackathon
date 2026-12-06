@@ -13,13 +13,22 @@ from .store import scope
 from .transport import TOOLS
 
 
+COLLECTIONS = {
+    "get_payments": "payment",
+    "get_payments_list": "payment",
+    "get_refunds": "refund",
+    "get_refunds_list": "refund",
+    "get_receipts": "receipt",
+}
+
+
 class FakeTransport:
     def __init__(self, journal, *, enabled=TOOLS, page_size=100):
         self.journal = journal
         self.schemas = {name: {"properties": {}} for name in enabled}
-        for name in ("get_payments_list", "get_refunds_list", "get_receipts"):
+        for name in COLLECTIONS:
             if name in self.schemas:
-                cursor = "cursor" if name == "get_receipts" else "next_cursor"
+                cursor = "next_cursor" if name.endswith("_list") else "cursor"
                 self.schemas[name]["properties"] = {"limit": {}, cursor: {}}
         self.page_size = page_size
         self.timeout_after = set()
@@ -102,7 +111,7 @@ class FakeTools:
                 raise PaymentError("Fixture lost the response after creating the operation")
             return raw
         with journal.connect() as db:
-            if tool in {"get_payments_list", "get_refunds_list", "get_receipts"}:
+            if tool in COLLECTIONS:
                 return self.list(db, tool, args)
             return load(db, self.ctx, tool.removeprefix("get_"), args["id"])
 
@@ -121,9 +130,7 @@ class FakeTools:
         return raw
 
     def list(self, db, tool, args):
-        kind = {
-            "get_payments_list": "payment", "get_refunds_list": "refund", "get_receipts": "receipt",
-        }[tool]
+        kind = COLLECTIONS[tool]
         objects = db.execute(
             "SELECT data FROM fake_objects WHERE shop=? AND branch=? AND kind=? ORDER BY id",
             (*scope(self.ctx), kind),
