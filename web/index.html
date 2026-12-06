@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Flow: повторная продажа отменённой съёмки. Тестовый стенд.">
+<title>Flow · Белый зал</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<a class="skip" href="#main">К содержимому</a>
+<header class="bar">
+  <strong class="brand">Flow</strong>
+  <p id="who" class="who">Вход не выполнен</p>
+  <ul id="modes" class="modes" aria-label="Режимы стенда"></ul>
+</header>
+<p id="error" class="error" role="alert"></p>
+<main id="main" tabindex="-1">
+  <p id="gate" class="empty" hidden>Откройте ссылку своей роли из выбора ролей в терминале. Без неё данные не загружаются.</p>
+  <section id="admin" hidden aria-labelledby="h-admin">
+    <h1 id="h-admin">Администратор</h1>
+    <div id="stats" class="stats" aria-live="polite"></div>
+    <div id="rules" class="note"></div>
+    <h2>Расписание</h2>
+    <div id="schedule" class="list"></div>
+    <h2>Возвраты по исходной брони</h2>
+    <div id="refunds" class="list"></div>
+    <h2>Предложения и оплата</h2>
+    <div id="deals" class="list"></div>
+    <h2>Чаты клиентов</h2>
+    <div id="chats" class="chats"></div>
+  </section>
+  <section id="guest" hidden aria-labelledby="h-guest">
+    <h1 id="h-guest">Чат со студией</h1>
+    <div id="rules-g" class="note"></div>
+    <div id="thread" class="thread" role="log" aria-live="polite" aria-label="Переписка"></div>
+    <div id="offers" class="list"></div>
+    <div id="pay" class="list"></div>
+    <form id="form" class="composer">
+      <label for="text">Сообщение студии</label>
+      <textarea id="text" required maxlength="1500" rows="3"></textarea>
+      <div class="row">
+        <button class="primary" type="submit">Отправить</button>
+        <span id="quick" class="quick"></span>
+      </div>
+    </form>
+  </section>
+</main>
+<script src="/web/app.js" defer></script>
+</body>
+</html>
