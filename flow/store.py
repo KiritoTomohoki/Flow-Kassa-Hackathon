@@ -25,6 +25,30 @@ def dt(s):
     return datetime.fromisoformat(s)
 
 
+def rub(k):
+    return f"{k // 100:,}".replace(",", " ") + " ₽"
+
+
+def hm(d, s):
+    return dt(s).astimezone(ZoneInfo(d.get("timezone", "Europe/Moscow"))).strftime("%H:%M")
+
+
+def day(d, x):
+    local = dt(x["start"]).astimezone(ZoneInfo(d.get("timezone", "Europe/Moscow")))
+    return f"{local.day:02}.{local.month:02}"
+
+
+def span(d, x):
+    return hm(d, x["start"]) + "–" + hm(d, x["end"])
+
+
+def event(d, kind, text, customer=None):
+    """Decision journal for the screen: input, decision, call and outcome. No secrets."""
+    log = d.setdefault("events", [])
+    log.append(dict(at=stamp(now()), kind=kind, customer_id=customer, text=text))
+    del log[:-200]
+
+
 def seed(b, shop, rate, pct, zone, mode):
     local = now().astimezone(ZoneInfo(zone))
     day = local.replace(hour=14, minute=0, second=0, microsecond=0)

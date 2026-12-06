@@ -1,4 +1,6 @@
 import os
+import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -9,10 +11,31 @@ import uvicorn
 from .api import build
 
 
+def port_busy(port):
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
 def main():
     os.umask(0o077)
-    app = build()
     port = int(os.getenv("FLOW_PORT", "8000"))
+    if port_busy(port):
+        sys.exit(
+            f"Порт {port} занят, возможно старой версией Flow. Остановите её (Ctrl+C в её терминале "
+            f"или kill $(lsof -ti tcp:{port})) либо запустите с FLOW_PORT=8001."
+        )
+    try:
+        app = build()
+    except RuntimeError as error:
+        sys.exit(str(error))
+    llm = os.getenv("FLOW_LLM_MODEL") if os.getenv("FLOW_LLM_BASE_URL") else None
+    print(
+        "Flow:",
+        "агент", os.getenv("FLOW_AGENT", "module"),
+        "· модель", llm or "не задана, сценарный разбор с пометкой",
+        "· оплата", "тестовый магазин ЮKassa MCP" if os.getenv("FLOW_GATEWAY") == "mcp" else "симулятор",
+        flush=True,
+    )
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False)
     )

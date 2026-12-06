@@ -33,7 +33,12 @@ def run(folder):
         assert server.started
         try:
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(channel="chrome")
+                exe = os.getenv("FLOW_CHROME")
+                browser = (
+                    pw.chromium.launch(executable_path=exe)
+                    if exe
+                    else pw.chromium.launch(channel="chrome")
+                )
                 errors = []
 
                 def page(c, b="studio", width=1100):

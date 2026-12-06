@@ -9,8 +9,10 @@ Without base URL + model the agent replays the scripted parser and marks every
 reason it writes with REPLAY_MARK so the screen shows it is not a live model.
 """
 
+import asyncio
 import json
 import os
+import time
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -65,17 +67,25 @@ class LLM:
             body["temperature"] = float(os.environ["FLOW_LLM_TEMPERATURE"])
         if os.getenv("FLOW_LLM_EXTRA"):  # provider switches, e.g. {"reasoning":{"enabled":false}}
             body.update(json.loads(os.environ["FLOW_LLM_EXTRA"]))
-        # The core allows 25 s per message: two attempts of 10 s each.
-        for attempt in (1, 2):
+        # The core allows 25 s per message: retry within a 22 s budget, so a slow
+        # or malformed first answer still leaves time for a second one.
+        deadline = time.monotonic() + 22
+        attempt = 0
+        while True:
+            attempt += 1
+            left = deadline - time.monotonic()
             try:
-                async with httpx.AsyncClient(timeout=10) as c:
+                async with httpx.AsyncClient(timeout=min(12, max(left, 1))) as c:
                     r = await c.post(self.base + "/chat/completions", headers=headers, json=body)
                     r.raise_for_status()
-                break
-            except httpx.HTTPError:
-                if attempt == 2:
+                return loads_json(r.json()["choices"][0]["message"]["content"])
+            except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as error:
+                status = getattr(getattr(error, "response", None), "status_code", "")
+                # Class and HTTP status only: never the key, the prompt or the reply.
+                print("LLM attempt", attempt, "failed:", type(error).__name__, status, flush=True)
+                if attempt >= 3 or deadline - time.monotonic() < 3:
                     raise
-        return loads_json(r.json()["choices"][0]["message"]["content"])
+                await asyncio.sleep(0.5)
 
 
 def make_agent():

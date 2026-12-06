@@ -17,8 +17,12 @@ from flow.api import build
 
 def run(folder, shots=None):
     os.environ.update(FLOW_AGENT="module", FLOW_GATEWAY="fixture")
-    for k in ("FLOW_LLM_BASE_URL", "FLOW_LLM_MODEL"):
-        os.environ.pop(k, None)
+    live = os.getenv("FLOW_UI_LIVE") == "1"  # keep FLOW_LLM_* to drive the real model
+    if not live:
+        for k in ("FLOW_LLM_BASE_URL", "FLOW_LLM_MODEL"):
+            os.environ.pop(k, None)
+    if live:
+        expect.set_options(timeout=40000)
     app = build(Path(folder) / "ui.sqlite", 0.2)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -46,7 +50,7 @@ def run(folder, shots=None):
                     return p
 
                 def click(p, label):
-                    p.get_by_role("button", name=label, exact=True).first.click(timeout=6000)
+                    p.get_by_role("button", name=label, exact=True).first.click(timeout=40000 if os.getenv("FLOW_UI_LIVE") == "1" else 6000)
 
                 alex, anna, admin = page("alex", width=375), page("anna"), page("admin")
                 expect(admin.locator("#modes")).to_contain_text("симулятор")
@@ -56,7 +60,7 @@ def run(folder, shots=None):
                 click(admin, "Отменить бронь")
                 expect(alex.locator("#offers")).to_contain_text("Продление в том же зале")
                 expect(anna.locator("#offers")).to_contain_text("Белый фон")
-                expect(anna.locator("#modes")).to_contain_text("не LLM")
+                expect(anna.locator("#modes")).to_contain_text("kimi" if live else "не LLM")
                 # budget change removes the 4 000 ₽ offer until consent
                 anna.locator("#text").fill("Теперь до 3 000 ₽")
                 click(anna, "Отправить")

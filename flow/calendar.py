@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from contracts.flow_v1 import Calendar, Clarification, Intent, Slot
 
-from .store import dt, now, stamp, uid
+from .store import dt, event, now, rub, span, stamp, uid
 
 
 def free(d, a, z):
@@ -88,9 +88,10 @@ async def match(d, agent, context):
         intent = Intent(**raw)
         proposals = await agent.propose(context(c), intent, cal)
         if isinstance(proposals, Clarification):
-            next(m for m in reversed(d["messages"]) if m["customer_id"] == c)[
-                "reply"
-            ] = proposals.question
+            m = next(m for m in reversed(d["messages"]) if m["customer_id"] == c)
+            if m["reply"] != proposals.question:
+                event(d, "agent", "Предложение не отправлено: " + proposals.question, c)
+            m["reply"] = proposals.question
             continue
         for p in proposals:
             s = p.slot
@@ -125,6 +126,13 @@ async def match(d, agent, context):
             if not offer:
                 offer = dict(**fields, id=uid(), reason=p.reason, status="open")
                 d["offers"].append(offer)
+                event(
+                    d,
+                    "offer",
+                    f"Предложено {span(d, offer)} за {rub(total)}, сейчас к оплате "
+                    f"{rub(due)}. Почему: {p.reason}",
+                    c,
+                )
             wanted.add(offer["id"])
             break
     for o in d["offers"]:

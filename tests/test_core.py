@@ -48,6 +48,12 @@ class Session:
         ]
 
 
+@pytest.fixture(autouse=True)
+def core_agent(monkeypatch):
+    # Core acceptance runs against the scripted contract agent from flow/fixtures.py.
+    monkeypatch.setenv("FLOW_AGENT", "fixture")
+
+
 @pytest.fixture
 def s(tmp_path):
     with TestClient(build(tmp_path / "db", 0.1)) as client:
@@ -269,10 +275,14 @@ class Fake:
         return Checkout(request.operation_id,'pending',request.amount,ctx.shop_id)
     async def capabilities(self,ctx):
         return [os.environ['YOOKASSA_MCP_TOKEN']]
-def make_gateway():return Fake()
+def make_gateway():
+    assert os.environ['FLOW_GATEWAY'] == 'mcp'
+    assert 'FLOW_LLM_API_KEY' not in os.environ
+    return Fake()
 """)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("YOOKASSA_MCP_TOKEN", uid())
+    monkeypatch.setenv("FLOW_LLM_API_KEY", uid())
     g = PaymentProcess()
     try:
         assert "YOOKASSA_MCP_TOKEN" not in os.environ
@@ -291,3 +301,70 @@ def make_gateway():return Fake()
             asyncio.run(g.capabilities(ctx))
     finally:
         g.close()
+
+
+def test_retry_only_when_never_submitted(s):
+    """A create is repeated only when the adapter journal proves nothing was sent."""
+    import asyncio
+
+    from flow.api import context
+    from flow.finance import reconcile
+    from flow.payment_process import NotSubmitted
+
+    a, _ = s.start()
+    s.accept(a)
+    d = s.db.read("studio")
+    d["gateway"] = "mcp"
+    x = d["checkouts"][0]
+    x.update(external=None, status="unknown")
+    fixture = Gateway(d)
+
+    class Journal:
+        submitted = False
+        created = 0
+
+        async def recover_checkout(self, ctx, operation_id):
+            if not self.submitted:
+                raise NotSubmitted(operation_id)
+            raise RuntimeError("Payment verification required")
+
+        async def create_checkout(self, ctx, request):
+            self.created += 1
+            return await fixture.create_checkout(ctx, request)
+
+        def __getattr__(self, name):
+            return getattr(fixture, name)
+
+    g = Journal()
+    g.submitted = True
+    asyncio.run(reconcile(d, x, g, context(d, "alex")))
+    assert x["status"] == "unknown" and x["review_required"] and g.created == 0
+    g.submitted = False
+    asyncio.run(reconcile(d, x, g, context(d, "alex")))
+    assert x["status"] == "pending" and not x["review_required"] and g.created == 1
+    assert any("create_invoice" in e["text"] or "создан счёт" in e["text"] for e in d["events"])
+
+
+def test_journal_explains_decisions(s):
+    a, b = s.start()
+    for o in [a, b]:
+        x = s.accept(o)
+        s.call(o["customer_id"], f"checkouts/{x}/simulate", {"status": "paid"})
+        s.call(o["customer_id"], f"checkouts/{x}/refresh", {})
+    events = s.call("admin", "state")["events"]
+    kinds = [e["kind"] for e in events]
+    for kind in ("cancel", "agent", "offer", "hold", "mcp"):
+        assert kind in kinds, kinds
+    assert any("бронь 17:00–19:00 подтверждена" in e["text"] and "остаток 2 000" in e["text"].replace("\xa0", " ") for e in events)
+    guest = s.call("anna", "state")["events"]
+    assert guest and all(e["customer_id"] == "anna" for e in guest)
+    assert all("ref" not in x for x in s.call("anna", "state")["checkouts"])
+
+
+def test_pay_link_hosts():
+    from flow.finance import pay_link
+
+    assert pay_link("https://yookassa.ru/my/i/abc")
+    assert pay_link("https://yoomoney.ru/checkout/payments/v2/contract?orderId=1")
+    for bad in ("http://yookassa.ru/x", "https://yookassa.ru.evil.com/x", "https://u@yookassa.ru/x", "https://evil.com/yookassa.ru"):
+        assert not pay_link(bad), bad

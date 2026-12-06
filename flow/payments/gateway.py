@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from contracts.flow_v1 import Checkout, CheckoutRequest, Context, Payment, Refund, RefundRequest
 
-from .errors import ManualReview, PaymentError
+from .errors import ManualReview, NotSubmitted, PaymentError
 from .receipts import Receipts, kopecks, money
 from .store import Journal, Operation
 from .trace import record
@@ -144,7 +144,10 @@ class Gateway:
 
     async def recover_checkout(self, ctx, operation_id):
         self.check_context(ctx)
-        operation = self.checkout_operation(ctx, identifier(operation_id))
+        if self.journal.operation(ctx, "checkout", identifier(operation_id)) is None:
+            # Reservation precedes every provider call, so a create may be retried.
+            raise NotSubmitted("Checkout was never submitted")
+        operation = self.checkout_operation(ctx, operation_id)
         if not operation.result:
             raise ManualReview("Checkout submission has no verified provider ID")
         checkout = Checkout(**operation.result)
@@ -349,7 +352,9 @@ class Gateway:
     async def recover_refund(self, ctx, operation_id):
         self.check_admin(ctx)
         operation = self.journal.operation(ctx, "refund", identifier(operation_id))
-        if operation is None or not operation.result:
+        if operation is None:
+            raise NotSubmitted("Refund was never submitted")
+        if not operation.result:
             raise ManualReview("Refund submission has no verified provider ID")
         refund = Refund(**operation.result)
         if refund.status in {"succeeded", "canceled"}:

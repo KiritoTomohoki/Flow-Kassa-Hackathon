@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -40,7 +41,9 @@ class McpTransport:
             async with httpx.AsyncClient(
                 headers={"Authorization": f"Bearer {self._token}"},
                 follow_redirects=False,
-                trust_env=False,
+                # Direct HTTPS by default. FLOW_PAYMENT_PROXY=1 opts into the
+                # system proxy and CA bundle for sandboxes with an egress proxy.
+                trust_env=os.getenv("FLOW_PAYMENT_PROXY") == "1",
                 timeout=httpx.Timeout(8.0),
                 event_hooks={"request": [verify_destination]},
             ) as http:

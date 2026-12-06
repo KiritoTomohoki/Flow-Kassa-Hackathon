@@ -144,3 +144,30 @@ def test_llm_request_shape(monkeypatch):
     out = run(LLM("https://x.test/api/v1/", "moonshotai/kimi-k3.1-pro", "KEY").extract(["a"], "b", "Europe/Moscow", False))
     assert out["question"] == "Когда?" and seen["url"] == "https://x.test/api/v1/chat/completions"
     assert 'moonshotai/kimi-k3.1-pro' in seen["body"] and "KEY" not in seen["body"]
+
+
+def test_module_agent_is_default(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from flow.api import build
+
+    with TestClient(build(tmp_path / "db", 0.1)) as client:
+        t = client.app.state.db.read("studio")["tokens"]["anna"]
+        state = client.get("/api/v1/state", headers={"Authorization": "Bearer " + t}).json()
+    assert state["agent"] == "module" and state["llm"] == {"live": False, "model": None}
+
+
+def test_llm_outage_is_reported_without_side_effects(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from flow.api import build
+
+    monkeypatch.setenv("FLOW_LLM_BASE_URL", "http://127.0.0.1:9/v1")  # closed port
+    monkeypatch.setenv("FLOW_LLM_MODEL", "offline-model")
+    with TestClient(build(tmp_path / "db", 0.1)) as client:
+        t = client.app.state.db.read("studio")["tokens"]["anna"]
+        h = {"Authorization": "Bearer " + t, "Idempotency-Key": "k1"}
+        r = client.post("/api/v1/messages", headers=h, json={"text": "Белый фон с 17:00 на два часа"})
+        state = client.get("/api/v1/state", headers=h).json()
+    assert r.status_code == 503 and "не изменились" in r.json()["detail"]
+    assert state["messages"] == [] and state["llm"]["live"]

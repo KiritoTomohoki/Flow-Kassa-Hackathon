@@ -36,19 +36,60 @@ const last = {};
 function put(sel, html) { if (last[sel] !== html) { $(sel).innerHTML = html; last[sel] = html; } }
 
 function modes(s) {
-  const replay = s.messages.some((m) => m.reply.includes(REPLAY)) || s.offers.some((o) => o.reason.includes(REPLAY));
-  const live = s.agent === "module" && !replay && (s.messages.length || s.offers.length);
+  const llm = s.llm || {};
+  const agent = s.agent === "fixture" ? ["sim", "Агент: сценарные реплики ядра"]
+    : llm.live ? ["live", "Агент: LLM " + String(llm.model || "").split("/").pop()]
+    : ["sim", "Агент: сценарный разбор, не LLM"];
   const items = [
-    s.gateway === "fixture" ? ["sim", "Оплата: симулятор, денег нет"] : ["live", "Оплата: тестовый магазин ЮKassa"],
-    s.agent === "fixture" ? ["sim", "Агент: сценарные реплики"] : replay ? ["sim", "Агент: воспроизведение сценария, не LLM"] : live ? ["live", "Агент: языковая модель"] : ["", "Агент: модуль, режим виден после первого ответа"],
-    ["", "Записи: " + (s.gateway === "fixture" ? "учебные" : "тестовые")],
+    s.gateway === "fixture" ? ["sim", "Оплата: симулятор, денег нет"] : ["live", "Оплата: тестовый магазин ЮKassa, MCP"],
+    agent,
   ];
   put("#modes", items.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join(""));
+}
+
+const KIND = { cancel: "Отмена", agent: "Агент", offer: "Предложение", hold: "Согласие", mcp: "Оплата", receipt: "Чек", refund: "Возврат" };
+const clock = (s) => new Date(s).toLocaleTimeString("ru", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+function journal(s) {
+  const rows = (s.events || []).slice(-14).reverse();
+  return rows.length ? `<ol class="journal">${rows.map((e) => `<li class="ev ${esc(e.kind)}"><time>${esc(clock(e.at))}</time>
+    <span class="tag">${esc(KIND[e.kind] || e.kind)}</span><span class="who-ev">${esc(e.customer_id ? name(e.customer_id) : "Студия")}</span>
+    <p>${esc(e.text)}</p></li>`).join("")}</ol>` : `<p class="empty">Здесь появятся решения агента и ответы платёжного сервиса.</p>`;
+}
+
+function hoursStrip(s) {
+  const old = s.bookings.find((x) => x.id === "old");
+  if (!old) return "";
+  const cells = [];
+  for (let t = Date.parse(old.start); t < Date.parse(old.end); t += 3600e3) {
+    const a = new Date(t).toISOString().replace(".000", ""), z = new Date(t + 3600e3).toISOString().replace(".000", "");
+    const b = s.bookings.find((x) => x.source_id && x.status !== "canceled" && x.start <= a && x.end >= z);
+    const o = !b && s.offers.find((x) => x.status === "open" && x.start <= a && x.end >= z);
+    let cls = "busy", label = "Исходная бронь";
+    if (old.status === "canceled") {
+      if (b) { cls = b.status === "confirmed" ? "paid" : "held"; label = name(b.customer_id) + (b.status !== "confirmed" ? ", ждём оплату" : b.received < b.total ? ", предоплата получена" : ", оплачено"); }
+      else if (o) { cls = "offered"; label = "Предложено: " + name(o.customer_id); }
+      else { cls = "free"; label = "Свободно"; }
+    }
+    cells.push(`<li class="hour ${cls}"><b>${esc(hm(a))}–${esc(hm(z))}</b><span>${esc(label)}</span></li>`);
+  }
+  return `<ol class="strip" aria-label="Часы отменённой брони">${cells.join("")}</ol>`;
 }
 
 function rules(s) {
   return `Тариф ${rub(s.hourly)} в час, предоплата ${s.deposit_percent}%, время Москва, филиал ${esc(s.branch_id)}. Цену, права и статус оплаты задаёт сервер, текст сообщения их не меняет.`;
 }
+
+const RECEIPT = { succeeded: "чек отправлен", pending: "чек в обработке", canceled: "чек не доставлен, оплата засчитана", failed: "чек не доставлен, оплата засчитана" };
+function checkoutLine(s, x) {
+  const src = s.gateway === "fixture" ? "Симулятор" : "ЮKassa";
+  const parts = [x.ref ? `${src}: счёт ${esc(x.ref)}…` : `${src}: счёт ещё не создан`];
+  parts.push(x.payment_id ? "платёж " + esc(x.payment_id.slice(0, 8)) + "…" : "платёж ожидается");
+  if (x.status === "paid" && RECEIPT[x.receipt_status]) parts.push(RECEIPT[x.receipt_status]);
+  if (x.checked_at) parts.push("сверено в " + esc(clock(x.checked_at)));
+  return parts.join(", ");
+}
+const review = (x) => x.review_required ? `<small class="warn-text">Ответ ЮKassa не получен. Счёт повторно не создаём, часы удерживаются до сверки.</small>` : "";
 
 function renderGuest(s) {
   $("#admin").hidden = true; $("#guest").hidden = false;
@@ -70,7 +111,7 @@ function renderGuest(s) {
     if (active && x.url && /^https:\/\//.test(x.url)) a += `<a class="btn primary" target="_blank" rel="noreferrer" href="${esc(x.url)}">Открыть тестовую оплату</a>`;
     const unavailable = active && s.gateway !== "fixture" && !x.url ? `<small>Ссылка оплаты пока недоступна. Статус обновится сам.</small>` : "";
     return `<div class="card"><div class="body"><strong>Счёт ${rub(x.amount)}</strong> ${pill(CHECKOUT, x.status)}
-      <small>Платёж ${esc(x.payment_id ? x.payment_id.slice(0, 10) : "ожидается")}</small>${unavailable}</div><div class="actions">${a}</div></div>`;
+      <small>${x.status === "paid" ? "Оплата подтверждена ЮKassa, бронь закреплена" : x.status === "pending" ? "Часы удержаны за вами до оплаты. Статус обновится сам" : x.status === "unknown" ? "Проверяем статус, часы удержаны" : "Бронь снята, оплаты не было"}</small>${unavailable}</div><div class="actions">${a}</div></div>`;
   }).join(""));
   const q = $("#quick");
   if (!q.dataset.ready) {
@@ -86,8 +127,11 @@ function renderGuest(s) {
 function renderAdmin(s, r) {
   $("#guest").hidden = true; $("#admin").hidden = false;
   put("#rules", rules(s));
-  put("#stats", [["Занято заново", r.hours + " ч", ""], ["Стоимость", rub(r.total), ""], ["Поступило", rub(r.received), ""], ["Остаток к оплате", rub(r.balance), "debt"]]
+  put("#stats", [["Занято заново из 3 ч", r.hours + " ч", ""], ["Стоимость новых броней", rub(r.total), ""], ["Поступило", rub(r.received), "in"], ["Остаток к доплате", rub(r.balance), "debt"]]
     .map(([k, v, c]) => `<div class="stat ${c}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join(""));
+  put("#refunded", `Возврат исходной предоплаты считается отдельно от новых поступлений: возвращено ${rub(r.refunded)}.`);
+  put("#strip", hoursStrip(s));
+  put("#journal", journal(s));
   const freed = s.bookings.some((x) => x.id === "old" && x.status === "canceled");
   put("#schedule", s.bookings.map((x) => {
     const cancel = x.id === "old" && x.status === "confirmed" ? btn("Отменить бронь", "bookings/old/cancel", {}, "primary") : "";
@@ -95,7 +139,7 @@ function renderAdmin(s, r) {
     const debt = row && row.balance ? `Остаток ${rub(row.balance)}` : "";
     return `<div class="card"><div class="body"><strong>${esc(day(x.start))}, ${esc(span(x))}</strong> ${pill(BOOKING, x.status)}
       <small>${esc(name(x.customer_id))}, ${rub(x.total)}, получено ${rub(x.received)} ${esc(debt)}${x.source_id ? ", из отменённой брони 16:00–19:00" : ""}</small></div><div class="actions">${cancel}</div></div>`;
-  }).join("") + (freed ? `<p class="empty">Освободилось ${esc(span(s.bookings.find((x) => x.id === "old")))}. Заявки сопоставлены с календарём ниже.</p>` : ""));
+  }).join("") + (freed ? `<p class="empty">Освободилось ${esc(span(s.bookings.find((x) => x.id === "old")))}. Агент сопоставил заявки с календарём, решения в журнале выше.</p>` : ""));
   put("#refunds", s.refunds.length ? s.refunds.map((x) => `<div class="card"><div class="body"><strong>Возврат ${rub(x.amount)}</strong> ${pill(REFUND, x.status)}
       <small>Исходная бронь, считается отдельно от новых поступлений</small></div>
       <div class="actions">${x.status === "requested" ? btn("Одобрить возврат", `refunds/${x.id}/approve`, {}, "primary") : ""}</div></div>`).join("")
@@ -103,7 +147,7 @@ function renderAdmin(s, r) {
   const deals = [...s.offers.map((o) => `<div class="card"><div class="body"><strong>${esc(name(o.customer_id))}: ${esc(span(o))}, ${rub(o.total)}</strong>
       <small>${esc(o.reason)}</small></div><div>${o.status === "open" ? '<span class="pill warn">Предложено</span>' : o.status === "accepted" ? '<span class="pill ok">Принято</span>' : '<span class="pill">Закрыто</span>'}</div></div>`),
     ...s.checkouts.map((x) => `<div class="card"><div class="body"><strong>Счёт ${esc(name(x.customer_id))}, ${rub(x.amount)}</strong> ${pill(CHECKOUT, x.status)}
-      <small>Платёж ${esc(x.payment_id ? x.payment_id.slice(0, 10) : "ожидается")}, бронь ${esc(x.booking_id.slice(0, 8))}</small></div>
+      <small>${checkoutLine(s, x)}</small>${review(x)}</div>
       <div class="actions">${btn("Сверить статус", `checkouts/${x.id}/refresh`)}</div></div>`)];
   put("#deals", deals.length ? deals.join("") : `<p class="empty">Предложений пока нет. Они появятся после отмены брони.</p>`);
   const by = {};

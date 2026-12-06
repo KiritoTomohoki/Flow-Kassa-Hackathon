@@ -17,7 +17,7 @@ from contracts.flow_v1 import Clarification, Context
 from . import fixtures
 from .calendar import calendar, match, report
 from .finance import find, reconcile, refund, require, reserve
-from .store import Store, now, stamp, uid
+from .store import Store, event, hm, now, rub, span, stamp, uid
 
 
 class Empty(BaseModel):
@@ -36,32 +36,60 @@ def context(d, c=None):
     return Context(d["branch_id"], d["shop_id"], "guest" if c else "admin", c, uid())
 
 
-def view(d, c, agent):
+def view(d, c, agent, llm):
     state = {
         k: d[k]
         for k in ("branch_id", "timezone", "hourly", "deposit_percent", "gateway")
     }
-    state.update(role="guest" if c else "admin", customer_id=c, agent=agent)
-    for table in ("messages", "bookings", "offers", "checkouts", "refunds"):
+    state.update(role="guest" if c else "admin", customer_id=c, agent=agent, llm=llm)
+    for table in ("messages", "bookings", "offers", "checkouts", "refunds", "events"):
         state[table] = [
             {k: v for k, v in x.items() if k != "external"}
-            for x in d[table]
+            for x in d.get(table, [])
             if not c or x["customer_id"] == c
         ]
+    if not c:
+        # Short provider reference for the operator, as in the journal. Never links.
+        for x, raw in zip(state["checkouts"], d["checkouts"]):
+            x["ref"] = (raw["external"] or "")[:8]
     return state
+
+
+def describe(d, i):
+    if i.kind == "extend":
+        what = f"продление на {i.hours} ч сразу после текущей съёмки"
+    else:
+        what = f"новая бронь с {hm(d, i.earliest)} на {i.hours} ч"
+    if i.feature == "white":
+        what += ", белый фон"
+    if i.budget:
+        what += f", бюджет до {rub(i.budget)}"
+    return what + ". Цену и свободные часы проверяет сервер"
+
+
+RECEIPT_ENV = (
+    "YOOKASSA_RECEIPT_TAX_SYSTEM_CODE",
+    "YOOKASSA_RECEIPT_VAT_CODE",
+    "YOOKASSA_TEST_RECEIPT_EMAIL",
+)
 
 
 def build(path=None, interval=2):
     mode = os.getenv("FLOW_GATEWAY", "fixture")
-    agent_mode = os.getenv("FLOW_AGENT", "fixture")
+    # The Claude agent module is the default. Without a model endpoint it replays
+    # the scripted parser and labels every answer, so the demo needs no secrets.
+    agent_mode = os.getenv("FLOW_AGENT", "module")
     if mode not in ("fixture", "mcp") or agent_mode not in ("fixture", "module"):
-        raise ValueError("Invalid mode")
+        raise ValueError("FLOW_GATEWAY: fixture|mcp, FLOW_AGENT: module|fixture")
     if mode == "mcp":
-        require(
-            os.getenv("YOOKASSA_SHOP_ID") == "1548828"
-            and os.getenv("YOOKASSA_MCP_TOKEN"),
-            503,
-        )
+        missing = [
+            k for k in ("YOOKASSA_MCP_TOKEN", *RECEIPT_ENV) if not os.getenv(k)
+        ]
+        if os.getenv("YOOKASSA_SHOP_ID") != "1548828" or missing:
+            raise RuntimeError(
+                "FLOW_GATEWAY=mcp: нужны YOOKASSA_SHOP_ID=1548828 и "
+                + ", ".join(missing or ["YOOKASSA_SHOP_ID"])
+            )
         from .payment_process import PaymentProcess
 
         external = PaymentProcess()
@@ -73,6 +101,9 @@ def build(path=None, interval=2):
         agent = make_agent()
     else:
         agent = fixtures.Agent()
+    # Shown in the UI: which reasoning actually runs. Never the key or the URL.
+    llm = getattr(agent, "llm", None)
+    llm_info = dict(live=bool(llm), model=llm.model if llm else None)
 
     def gateway(d):
         return fixtures.Gateway(d) if d["gateway"] == "fixture" else external
@@ -118,7 +149,8 @@ def build(path=None, interval=2):
     @asynccontextmanager
     async def lifespan(app):
         nonlocal db
-        db = Store(path or os.getenv("FLOW_DB", ".flow/demo.sqlite"), mode)
+        default = ".flow/demo.sqlite" if mode == "fixture" else ".flow/live-mcp.sqlite"
+        db = Store(path or os.getenv("FLOW_DB", default), mode)
         app.state.db = db
         tasks = [asyncio.create_task(poll(b)) for b in locks]
         try:
@@ -178,7 +210,7 @@ def build(path=None, interval=2):
     @app.get(prefix + "/state")
     async def state(request: Request):
         b, c = identity(request)
-        return view(db.read(b), c, agent_mode)
+        return view(db.read(b), c, agent_mode, llm_info)
 
     @app.get(prefix + "/report")
     async def summary(request: Request):
@@ -209,13 +241,24 @@ def build(path=None, interval=2):
                             ctx, body.text, calendar(d, c, True)
                         )
                 except Exception:
-                    raise HTTPException(503, "Агент временно недоступен") from None
+                    raise HTTPException(
+                        503,
+                        "Языковая модель не ответила. Сообщение не сохранено, "
+                        "цены и брони не изменились. Отправьте ещё раз.",
+                    ) from None
+                source = (
+                    "LLM " + llm_info["model"]
+                    if llm_info["live"]
+                    else "сценарный разбор"
+                )
                 if isinstance(intent, Clarification):
                     d["queue"].pop(c, None)
                     reply = intent.question
+                    event(d, "agent", f"{source}: не хватает данных, уточняем: «{reply}»", c)
                 else:
                     d["queue"][c] = asdict(intent)
                     reply = "Заявка в очереди"
+                    event(d, "agent", f"{source}: {describe(d, intent)}", c)
                 m = dict(
                     id=uid(), branch_id=b, customer_id=c, text=body.text, reply=reply
                 )
@@ -229,6 +272,12 @@ def build(path=None, interval=2):
                 require(id == "old")
                 if old["status"] != "canceled":
                     old.update(status="canceled", canceled_at=stamp(now()))
+                    event(
+                        d,
+                        "cancel",
+                        f"Отменена бронь {span(d, old)}: освободилось 3 ч на "
+                        f"{rub(old['total'])}. Агент сверяет заявки из чатов с календарём",
+                    )
                     if old["received"]:
                         d["refunds"].append(
                             dict(

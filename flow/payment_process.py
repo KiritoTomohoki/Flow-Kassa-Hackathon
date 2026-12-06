@@ -32,16 +32,31 @@ RESULTS = {
 REQUESTS = {"create_checkout": CheckoutRequest, "create_refund": RefundRequest}
 
 
+BASE_ENV = ("PATH", "HOME", "LANG", "TMPDIR", "SSL_CERT_FILE")
+PROXY_ENV = ("HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy")
+
+
+class NotSubmitted(LookupError):
+    """The payment journal holds no reservation: nothing was sent to the provider."""
+
+
+def child_env(environ, token):
+    """Only what the adapter needs. The LLM key and other server settings stay out."""
+    allowed = BASE_ENV + (PROXY_ENV if environ.get("FLOW_PAYMENT_PROXY") == "1" else ())
+    env = {
+        k: v
+        for k, v in environ.items()
+        if k in allowed or k.startswith(("YOOKASSA_", "FLOW_PAYMENT"))
+    }
+    env["FLOW_GATEWAY"] = "mcp"  # make_gateway requires an explicit mode
+    env["YOOKASSA_MCP_TOKEN"] = token
+    return env
+
+
 class PaymentProcess:
     def __init__(self):
         token = os.environ.pop("YOOKASSA_MCP_TOKEN")
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if k in ("PATH", "HOME", "LANG", "TMPDIR", "SSL_CERT_FILE")
-            or k.startswith(("YOOKASSA_", "FLOW_PAYMENT"))
-        }
-        env["YOOKASSA_MCP_TOKEN"] = token
+        env = child_env(os.environ, token)
         self.lock = threading.Lock()
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "flow.payment_process"],
@@ -91,6 +106,8 @@ class PaymentProcess:
                     [asdict(a) if name in REQUESTS else a for a in args],
                 ],
             )
+            if result.get("error") == "not_submitted":
+                raise NotSubmitted(name)
             if "error" in result:
                 raise RuntimeError("Payment verification required")
             data = result["data"]
@@ -129,8 +146,13 @@ async def serve(out):
             payload = json.dumps({"data": result}, default=asdict)
             if os.environ["YOOKASSA_MCP_TOKEN"] in payload:
                 raise ValueError
-        except Exception:
-            payload = '{"error":true}'
+        except Exception as error:
+            # Adapter errors carry no payload across; only "never submitted" is told apart.
+            payload = (
+                '{"error":"not_submitted"}'
+                if type(error).__name__ == "NotSubmitted"
+                else '{"error":true}'
+            )
         print(payload, file=out, flush=True)
 
 

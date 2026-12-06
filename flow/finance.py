@@ -6,7 +6,8 @@ from fastapi import HTTPException
 from contracts.flow_v1 import CheckoutRequest, RefundRequest
 
 from .calendar import free
-from .store import now, stamp, uid
+from .payment_process import NotSubmitted
+from .store import day, event, now, rub, span, stamp, uid
 
 
 def require(condition, code=409):
@@ -36,6 +37,13 @@ def reserve(d, o):
     }
     b.update(id=uid(), status="held", received=0, payment_id=None)
     d["bookings"].append(b)
+    event(
+        d,
+        "hold",
+        f"Клиент согласился на {span(d, o)} за {rub(o['total'])}. "
+        f"Слот удержан, открываем счёт на {rub(o['due'])}",
+        o["customer_id"],
+    )
     x = dict(
         id=uid(),
         branch_id=d["branch_id"],
@@ -52,6 +60,20 @@ def reserve(d, o):
     )
     d["checkouts"].append(x)
     return x
+
+
+def pay_link(url):
+    u = urlsplit(url)
+    host = u.hostname or ""
+    return (
+        u.scheme == "https"
+        and not u.username
+        and u.port in (None, 443)
+        and (
+            host in ("yookassa.ru", "yoomoney.ru")
+            or host.endswith((".yookassa.ru", ".yoomoney.ru"))
+        )
+    )
 
 
 def valid(v, ctx, amount):
@@ -87,20 +109,13 @@ async def reconcile(d, x, g, ctx, *, initial=False):
             if not lookup:
                 x["review_required"] = True
                 return
-            v = await lookup(ctx, x["id"])
+            try:
+                v = await lookup(ctx, x["id"])
+            except NotSubmitted:
+                # The adapter journal proves nothing reached ЮKassa: create once.
+                v = await create_checkout(g, ctx, x, b, d)
         else:
-            v = await g.create_checkout(
-                ctx,
-                CheckoutRequest(
-                    x["id"],
-                    b["id"],
-                    x["amount"],
-                    b["total"],
-                    x["expires_at"],
-                    "Аренда зала " + b["start"],
-                    b["customer_id"] + "@example.com",
-                ),
-            )
+            v = await create_checkout(g, ctx, x, b, d)
         require(
             valid(v, ctx, x["amount"])
             and v.checkout_id
@@ -110,17 +125,11 @@ async def reconcile(d, x, g, ctx, *, initial=False):
             not any(y != x and y["external"] == v.checkout_id for y in d["checkouts"])
         )
         x["review_required"] = False
+        created = not x["external"]
         x["external"] = v.checkout_id
         x["receipt_status"] = v.receipt_status
-        if v.url:
-            u = urlsplit(v.url)
-            if (
-                u.scheme == "https"
-                and u.hostname
-                and (u.hostname == "yookassa.ru" or u.hostname.endswith(".yookassa.ru"))
-                and not u.username
-            ):
-                x["url"] = v.url
+        if v.url and pay_link(v.url):
+            x["url"] = v.url
         require(v.status in ("pending", "paid", "expired", "canceled", "unknown"))
         if v.status == "paid":
             require(
@@ -140,10 +149,72 @@ async def reconcile(d, x, g, ctx, *, initial=False):
             b["status"] = "canceled"
             x["url"] = None
             d["dirty"] = True
-        x["status"] = v.status
+        previous, x["status"] = x["status"], v.status
+        tool = tools(d, v.kind)
+        ref = v.checkout_id[:8]
+        if created:
+            event(
+                d,
+                "mcp",
+                f"{tool[0]} → {v.status}, счёт {ref}…, {rub(x['amount'])}. "
+                "Решение: часы удерживаются до подтверждённой оплаты",
+                x["customer_id"],
+            )
+        if v.status != previous and not (created and v.status == "pending"):
+            decision = {
+                "paid": f"платёж {str(v.payment_id)[:8]}… сверен, бронь {span(d, b)} "
+                f"подтверждена, поступило {rub(x['amount'])}"
+                + (f", остаток {rub(b['total'] - x['amount'])}" if b["total"] > x["amount"] else ""),
+                "expired": "срок счёта истёк без оплаты, часы освобождены и "
+                "предлагаются следующему",
+                "canceled": "счёт отменён без оплаты, часы освобождены",
+                "pending": "ждём оплату, часы удерживаются",
+                "unknown": "статус неясен, часы удерживаются до сверки",
+            }[v.status]
+            event(d, "mcp", f"{tool[1]} → {v.status}. Решение: {decision}", x["customer_id"])
+        if v.status == "paid" and v.receipt_status not in ("succeeded", "unknown"):
+            event(
+                d,
+                "receipt",
+                f"Чек: {v.receipt_status}. Оплата засчитана, доставка чека отслеживается отдельно",
+                x["customer_id"],
+            )
     except Exception:
+        if x["status"] != "unknown":
+            event(
+                d,
+                "mcp",
+                "Ответ платёжного сервиса не подтверждён. Решение: часы удерживаются, "
+                "повторный счёт не создаётся, следующая сверка через 2 с",
+                x["customer_id"],
+            )
         x["status"] = "unknown"
+        # Without a provider ID the outcome is unknown: hold the slot, never resubmit.
+        x["review_required"] = not x["external"] and d["gateway"] != "fixture"
     x["checked_at"] = stamp(now())
+
+
+def tools(d, kind="invoice"):
+    if d["gateway"] == "fixture":
+        return "Симулятор: создан счёт", "Симулятор: статус счёта"
+    if kind == "payment":
+        return "ЮKassa MCP create_payment", "ЮKassa MCP get_payment"
+    return "ЮKassa MCP create_invoice", "ЮKassa MCP get_invoice"
+
+
+def create_checkout(g, ctx, x, b, d):
+    return g.create_checkout(
+        ctx,
+        CheckoutRequest(
+            x["id"],
+            b["id"],
+            x["amount"],
+            b["total"],
+            x["expires_at"],
+            f"Аренда зала {day(d, b)}, {span(d, b)}",
+            b["customer_id"] + "@example.com",
+        ),
+    )
 
 
 async def refund(d, r, g, ctx, save):
@@ -155,13 +226,18 @@ async def refund(d, r, g, ctx, save):
     try:
         if r.get("external"):
             v = await g.get_refund(ctx, r["external"])
-        elif r.get("submitted") and d["gateway"] != "fixture":
-            lookup = getattr(g, "recover_refund", None)
-            if not lookup:
-                r["status"] = "manual"
-                return
-            v = await lookup(ctx, r["id"])
         else:
+            v = None
+            if r.get("submitted") and d["gateway"] != "fixture":
+                lookup = getattr(g, "recover_refund", None)
+                if not lookup:
+                    r["status"] = "manual"
+                    return
+                try:
+                    v = await lookup(ctx, r["id"])
+                except NotSubmitted:
+                    r["submitted"] = False
+        if v is None:
             if "create_refund" not in await g.capabilities(ctx):
                 r["status"] = "manual"
                 return
@@ -173,7 +249,14 @@ async def refund(d, r, g, ctx, save):
             )
             if available < r["amount"]:
                 r["status"] = "manual"
+                event(
+                    d,
+                    "refund",
+                    f"Возврат {rub(r['amount'])} передан администратору: "
+                    f"с учётом прошлых возвратов доступно {rub(max(available, 0))}",
+                )
                 return
+            r["prior"] = sum(t.amount for t in prior if t.status != "canceled")
             r["submitted"] = True
             r["status"] = "unknown"
             save(d)
@@ -194,6 +277,17 @@ async def refund(d, r, g, ctx, save):
             and v.status in ("pending", "succeeded", "canceled", "unknown")
         )
         require(not r.get("external") or r["external"] == v.refund_id)
+        if r.get("external") != v.refund_id or r["status"] != v.status:
+            label = "Симулятор" if d["gateway"] == "fixture" else "ЮKassa MCP " + (
+                "get_refund" if r.get("external") else "create_refund"
+            )
+            event(
+                d,
+                "refund",
+                f"{label} → {v.status}. Возврат {rub(r['amount'])} по исходному платежу "
+                f"{pid[:8]}… одобрен администратором; прошлые возвраты "
+                f"{rub(r.get('prior', 0))}. Считается отдельно от новых поступлений",
+            )
         r.update(external=v.refund_id, status=v.status)
     except Exception:
         r["status"] = "unknown" if r.get("approved") else "requested"

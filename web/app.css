@@ -65,5 +65,32 @@ textarea{font:inherit;width:100%;padding:.6rem .8rem;border:1px solid var(--ink)
 .chats{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:var(--gap)}
 .chat{background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius);padding:.7rem .9rem}
 .chat h3{margin:0 0 .4rem;font-size:var(--step-1)}
-@media (max-width:40rem){h1{font-size:var(--step-3)}.card .actions,.card .actions button,.card .actions .btn{width:100%}.card .actions button,.card .actions .btn{justify-content:center}}
+.stat.in b{color:var(--ok)}
+.aside{color:var(--muted);margin:.25rem 0 0;font-size:.9375rem}
+.strip{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}
+.hour{border:1px solid var(--rule);border-radius:var(--radius);padding:.9rem 1rem;background:var(--panel);min-height:5.5rem}
+.hour b{display:block;font-size:var(--step-2)}
+.hour span{color:var(--muted);font-size:.9375rem}
+.hour.busy{background:repeating-linear-gradient(135deg,var(--panel) 0 8px,var(--paper) 8px 16px)}
+.hour.free{border:2px dashed var(--accent);background:var(--accent-soft)}
+.hour.free span{color:var(--accent-deep);font-weight:600}
+.hour.offered{border-color:var(--warn);background:var(--warn-soft)}
+.hour.held{border-color:var(--warn);background:var(--warn-soft)}
+.hour.held span,.hour.offered span{color:var(--warn)}
+.hour.paid{border-color:var(--ok);background:var(--ok-soft)}
+.hour.paid span{color:var(--ok);font-weight:600}
+.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 1.5rem}
+.journal{list-style:none;margin:0;padding:0;display:grid;gap:.45rem}
+.ev{background:var(--panel);border:1px solid var(--rule);border-left:4px solid var(--rule);border-radius:var(--radius);padding:.5rem .8rem;display:flex;flex-wrap:wrap;gap:0 .6rem;align-items:baseline}
+.ev time{font-size:.875rem;color:var(--muted)}
+.ev .tag{font-weight:600;font-size:.9375rem}
+.ev .who-ev{font-size:.9375rem;color:var(--muted)}
+.ev p{margin:.15rem 0 0;flex-basis:100%;font-size:.9375rem}
+.ev.mcp,.ev.refund{border-left-color:var(--ok)}
+.ev.agent,.ev.offer{border-left-color:var(--accent)}
+.ev.cancel{border-left-color:var(--bad)}
+.ev.hold,.ev.receipt{border-left-color:var(--warn)}
+.warn-text{display:block;color:var(--warn);font-weight:600;margin-top:.2rem}
+@media (max-width:52rem){.cols{grid-template-columns:1fr}}
+@media (max-width:40rem){h1{font-size:var(--step-3)}.strip{grid-template-columns:1fr}.hour{min-height:0}.card .actions,.card .actions button,.card .actions .btn{width:100%}.card .actions button,.card .actions .btn{justify-content:center}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

@@ -1,9 +1,38 @@
 #!/bin/sh
+# One command for the jury and the team:
+#   ./demo                      Claude agent module + payment simulator, no secrets needed
+#   FLOW_GATEWAY=mcp ./demo     test shop 1548828 through the ЮKassa MCP (server-side token)
+# Optional local settings, outside the repository, mode 600, KEY=VALUE lines:
+#   ~/.flow-secrets/llm.env       FLOW_LLM_*  (RouterAI Kimi K3.1 Pro or another endpoint)
+#   ~/.flow-secrets/yookassa.env  YOOKASSA_*  (read only when FLOW_GATEWAY=mcp)
+# The files are parsed, never executed, and their values are never printed.
 set -eu
-payment_secret=${YOOKASSA_MCP_TOKEN:-}
-unset YOOKASSA_MCP_TOKEN
 cd "$(dirname "$0")"
 umask 077
+secrets_dir=${FLOW_SECRETS_DIR:-$HOME/.flow-secrets}
+
+load() { # file prefix: export KEY=VALUE lines whose key starts with prefix, unless already set
+  [ -f "$1" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in "$2"*=*) ;; *) continue ;; esac
+    key=${line%%=*}
+    case $key in *[!A-Z0-9_]*) continue ;; esac
+    eval "present=\${$key+x}"
+    [ -z "$present" ] || continue
+    value=${line#*=}
+    case $value in \'*\') value=${value#\'}; value=${value%\'} ;; \"*\") value=${value#\"}; value=${value%\"} ;; esac
+    export "$key=$value"
+  done < "$1"
+}
+
+load "$secrets_dir/llm.env" FLOW_LLM_
+if [ "${FLOW_GATEWAY:-fixture}" = mcp ]; then
+  load "$secrets_dir/yookassa.env" YOOKASSA_
+  load "$secrets_dir/yookassa.env" FLOW_PAYMENT
+fi
+payment_secret=${YOOKASSA_MCP_TOKEN:-}
+unset YOOKASSA_MCP_TOKEN line value key present
+
 if [ ! -x .venv/bin/python ]; then
   py=${PYTHON:-python3}
   if [ -z "${PYTHON:-}" ] && command -v python3.14 >/dev/null; then py=python3.14; fi
