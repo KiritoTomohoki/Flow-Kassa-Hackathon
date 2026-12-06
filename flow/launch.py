@@ -18,8 +18,13 @@ def port_busy(port):
 
 def main():
     os.umask(0o077)
-    port = int(os.getenv("FLOW_PORT", "8000"))
-    if port_busy(port):
+    port = int(os.getenv("FLOW_PORT") or os.getenv("PORT") or "8000")
+    host = os.getenv("FLOW_HOST", "127.0.0.1")  # 0.0.0.0 only behind a hosting proxy
+    public = os.getenv("FLOW_PUBLIC") == "1"
+    if public and os.getenv("FLOW_GATEWAY") == "mcp" and not os.getenv("YOOKASSA_MCP_TOKEN"):
+        print("YOOKASSA_MCP_TOKEN не задан: публичное демо работает с симулятором оплаты", flush=True)
+        os.environ["FLOW_GATEWAY"] = "fixture"
+    if not public and port_busy(port):
         sys.exit(
             f"Порт {port} занят, возможно старой версией Flow. Остановите её (Ctrl+C в её терминале "
             f"или kill $(lsof -ti tcp:{port})) либо запустите с FLOW_PORT=8001."
@@ -37,7 +42,7 @@ def main():
         flush=True,
     )
     server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False)
+        uvicorn.Config(app, host=host, port=port, access_log=False)
     )
 
     def open_roles():
@@ -56,7 +61,8 @@ def main():
         if os.getenv("FLOW_OPEN", "1") == "1":
             webbrowser.open(page.as_uri())
 
-    threading.Thread(target=open_roles, daemon=True).start()
+    if not public:
+        threading.Thread(target=open_roles, daemon=True).start()
     server.run()
 
 

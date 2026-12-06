@@ -1,8 +1,10 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
 const tokenFromUrl = new URLSearchParams(location.hash.slice(1)).get("token");
-if (tokenFromUrl) { sessionStorage.setItem("token", tokenFromUrl); history.replaceState(null, "", location.pathname); }
-const token = sessionStorage.getItem("token");
+const framed = window.top !== window;
+// Panes of the public demo share one origin and one tab: keep their tokens apart.
+if (tokenFromUrl && !framed) { sessionStorage.setItem("token", tokenFromUrl); history.replaceState(null, "", location.pathname); }
+const token = framed ? tokenFromUrl : sessionStorage.getItem("token");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const nb = (s) => s.replace(/ /g, " ");
@@ -184,7 +186,10 @@ document.addEventListener("click", (e) => {
 });
 $("#form").addEventListener("submit", (e) => { e.preventDefault(); act($("#form .primary"), "messages", { text: $("#text").value }); });
 
-if (!token) { $("#gate").hidden = false; }
+if (!token) {
+  $("#gate").hidden = false;
+  fetch("/api/v1/public").then((r) => r.json()).then((p) => { if (p.public) location.replace("/demo"); }).catch(() => {});
+}
 else {
   render().catch((e) => { fail(e); if (/ссылк/i.test(e.message)) $("#gate").hidden = false; });
   setInterval(() => { if (!busy) render().catch(fail); }, 2000);

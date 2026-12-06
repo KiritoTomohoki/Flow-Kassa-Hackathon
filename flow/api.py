@@ -1,5 +1,7 @@
 import asyncio
+import collections
 import os
+from datetime import timedelta
 import secrets
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -26,6 +28,10 @@ class Empty(BaseModel):
 
 class Message(Empty):
     text: str = Field(min_length=1, max_length=1500)
+
+
+class Access(Empty):
+    code: str = Field(default="", max_length=200)
 
 
 class Simulation(Empty):
@@ -108,7 +114,18 @@ def build(path=None, interval=2):
     def gateway(d):
         return fixtures.Gateway(d) if d["gateway"] == "fixture" else external
 
-    locks = {b: asyncio.Lock() for b in ("studio", "second")}
+    locks = collections.defaultdict(asyncio.Lock)
+    public = os.getenv("FLOW_PUBLIC") == "1"
+    access_code = os.getenv("FLOW_ACCESS_CODE", "")
+    limits = dict(
+        sessions_per_ip=int(os.getenv("FLOW_SESSIONS_PER_IP_HOUR", "6")),
+        sessions_per_day=int(os.getenv("FLOW_SESSIONS_PER_DAY", "300")),
+        checkouts_per_session=int(os.getenv("FLOW_CHECKOUTS_PER_SESSION", "4")),
+        checkouts_per_day=int(os.getenv("FLOW_CHECKOUTS_PER_DAY", "120")),
+        messages_per_session=int(os.getenv("FLOW_MESSAGES_PER_SESSION", "40")),
+        session_hours=int(os.getenv("FLOW_SESSION_HOURS", "6")),
+    )
+    usage = collections.Counter()  # in memory: resets with the process
 
     async def rematch(d):
         if d["dirty"]:
@@ -138,14 +155,18 @@ def build(path=None, interval=2):
                 await rematch(d)
                 db.save(d)
 
-    async def poll(b):
+    async def poll():
         while True:
             await asyncio.sleep(interval)
-            try:
-                async with asyncio.timeout(60):
-                    await tick(b)
-            except Exception:
-                print("Сверка отложена", b)
+            if public:
+                cutoff = stamp(now() - timedelta(hours=limits["session_hours"]))
+                db.expire(cutoff)
+            for b in db.keys():
+                try:
+                    async with asyncio.timeout(60):
+                        await tick(b)
+                except Exception:
+                    print("Сверка отложена", b)
 
     db = None
 
@@ -155,7 +176,7 @@ def build(path=None, interval=2):
         default = ".flow/demo.sqlite" if mode == "fixture" else ".flow/live-mcp.sqlite"
         db = Store(path or os.getenv("FLOW_DB", default), mode)
         app.state.db = db
-        tasks = [asyncio.create_task(poll(b)) for b in locks]
+        tasks = [asyncio.create_task(poll())]
         try:
             yield
         finally:
@@ -167,9 +188,10 @@ def build(path=None, interval=2):
                 external.close()
 
     app = FastAPI(lifespan=lifespan)
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
-    )
+    hosts = ["localhost", "127.0.0.1", "testserver"] + [
+        h.strip() for h in os.getenv("FLOW_ALLOWED_HOSTS", "").split(",") if h.strip()
+    ]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     root = Path(__file__).resolve().parents[1]
     static = root / "web"
     if static.is_dir():
@@ -183,6 +205,10 @@ def build(path=None, interval=2):
             else root / "flow/console.html"
         )
 
+    @app.get("/demo")
+    async def jury():
+        return FileResponse(static / "demo.html")
+
     @app.get("/console")
     async def console():
         return FileResponse(root / "flow/console.html")
@@ -194,7 +220,8 @@ def build(path=None, interval=2):
             {
                 "Cache-Control": "no-store",
                 "Referrer-Policy": "no-referrer",
-                "X-Frame-Options": "DENY",
+                "X-Frame-Options": "SAMEORIGIN",
+                "Content-Security-Policy": "frame-ancestors 'self'",
                 "X-Content-Type-Options": "nosniff",
             }
         )
@@ -202,13 +229,40 @@ def build(path=None, interval=2):
 
     def identity(req):
         auth = req.headers.get("authorization", "").encode()
-        for b in locks:
-            for c, t in db.read(b)["tokens"].items():
-                if secrets.compare_digest(auth, ("Bearer " + t).encode()):
-                    return b, None if c == "admin" else c
-        raise HTTPException(401, "Нужна ссылка роли из терминала")
+        for t, b, c in db.tokens():
+            if secrets.compare_digest(auth, ("Bearer " + t).encode()):
+                return b, None if c == "admin" else c
+        raise HTTPException(401, "Нужна ссылка роли. Начните демо заново")
 
     prefix = "/api/v1"
+
+    @app.get(prefix + "/public")
+    async def public_info():
+        return dict(public=public, code=bool(access_code), gateway=mode, llm=llm_info)
+
+    @app.post(prefix + "/sessions")
+    async def new_session(request: Request, body: Access):
+        require(public, 404)
+        if access_code and not secrets.compare_digest(
+            body.code.strip().encode(), access_code.encode()
+        ):
+            raise HTTPException(403, "Неверный код доступа")
+        ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (
+            request.client.host if request.client else "?"
+        )
+        hour, day = stamp(now())[:13], stamp(now())[:10]
+        if (
+            usage[("ip", ip, hour)] >= limits["sessions_per_ip"]
+            or usage[("sessions", day)] >= limits["sessions_per_day"]
+        ):
+            raise HTTPException(429, "Слишком много новых демо. Попробуйте позже")
+        usage[("ip", ip, hour)] += 1
+        usage[("sessions", day)] += 1
+        sid = "s" + uid()[:16]
+        out = {}
+        for key in db.create_session(sid):
+            out[db.read(key)["branch_id"]] = db.read(key)["tokens"]
+        return out
 
     @app.get(prefix + "/state")
     async def state(request: Request):
@@ -238,6 +292,8 @@ def build(path=None, interval=2):
             if kind == "message":
                 require(c, 403)
                 require(body.text.strip(), 422)
+                if public and len(d["messages"]) >= limits["messages_per_session"]:
+                    raise HTTPException(429, "Лимит сообщений этого демо исчерпан. Начните новое")
                 try:
                     async with asyncio.timeout(25):
                         intent = await agent.interpret(
@@ -300,6 +356,13 @@ def build(path=None, interval=2):
                 require(c == o["customer_id"], 403)
                 x = next((x for x in d["checkouts"] if x["offer_id"] == id), None)
                 if not x:
+                    day = stamp(now())[:10]
+                    if public and d["gateway"] == "mcp" and (
+                        len(d["checkouts"]) >= limits["checkouts_per_session"]
+                        or usage[("checkouts", day)] >= limits["checkouts_per_day"]
+                    ):
+                        raise HTTPException(429, "Лимит тестовых счетов исчерпан. Начните новое демо позже")
+                    usage[("checkouts", day)] += 1
                     x = reserve(d, o)
                     db.save(d)
                     await reconcile(d, x, g, ctx, initial=True)

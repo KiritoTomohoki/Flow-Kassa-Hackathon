@@ -129,12 +129,8 @@ class Store:
                     "create table studios(branch_id text primary key, data text not null check(json_valid(data)))"
                 )
                 self.db.execute("pragma user_version=1")
-            configs = json.loads(
-                (
-                    Path(__file__).resolve().parents[1] / "contracts/studios.json"
-                ).read_text()
-            )
-            for branch, config in configs.items():
+            self.mode = mode
+            for branch, config in self.configs().items():
                 if self.db.execute(
                     "select 1 from studios where branch_id=?", (branch,)
                 ).fetchone():
@@ -157,6 +153,45 @@ class Store:
         if self.read("studio")["gateway"] != mode:
             raise RuntimeError("Use a separate FLOW_DB per payment mode")
 
+    @staticmethod
+    def configs():
+        path = Path(__file__).resolve().parents[1] / "contracts/studios.json"
+        return json.loads(path.read_text())
+
+    def create_session(self, sid):
+        """Public demo: an isolated copy of both studios with its own role links."""
+        keys = []
+        with self.db:
+            for branch, config in self.configs().items():
+                d = seed(
+                    branch, mode=self.mode if branch == "studio" else "fixture", **config
+                )
+                d.update(key=f"{sid}.{branch}", created=stamp(now()))
+                self.db.execute(
+                    "insert into studios values (?,?)", (d["key"], json.dumps(d))
+                )
+                keys.append(d["key"])
+        return keys
+
+    def keys(self):
+        return [r[0] for r in self.db.execute("select branch_id from studios")]
+
+    def tokens(self):
+        """(token, key, customer) for every role link of every studio."""
+        out = []
+        for key, data in self.db.execute(
+            "select branch_id, json_extract(data, '$.tokens') from studios"
+        ):
+            out += [(t, key, c) for c, t in json.loads(data).items()]
+        return out
+
+    def expire(self, before):
+        with self.db:
+            return self.db.execute(
+                "delete from studios where json_extract(data, '$.created') < ?",
+                (before,),
+            ).rowcount
+
     def read(self, b):
         return json.loads(
             self.db.execute(
@@ -168,7 +203,7 @@ class Store:
         with self.db:
             self.db.execute(
                 "update studios set data=? where branch_id=?",
-                (json.dumps(d), d["branch_id"]),
+                (json.dumps(d), d.get("key", d["branch_id"])),
             )
 
     def close(self):

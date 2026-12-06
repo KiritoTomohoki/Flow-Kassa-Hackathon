@@ -1,0 +1,8 @@
+.git
+.venv
+.flow
+evidence
+work
+**/__pycache__
+*.sqlite*
+.env*

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Flow: повторная продажа отменённой съёмки фотостудии. Публичное демо для жюри хакатона ЮKassa MCP.">
+<title>Flow · демо для жюри</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  main{max-width:none;padding:0}
+  .intro{max-width:var(--wrap);margin:0 auto;padding:1.25rem}
+  .intro h1{font-size:var(--step-4);margin:.25rem 0 .75rem}
+  .lead{font-size:var(--step-1);max-width:44rem;margin:0 0 1rem}
+  .steps{margin:0 0 1rem;padding-left:1.4rem;max-width:44rem}
+  .steps li{margin:.3rem 0}
+  .start{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end;margin:1rem 0}
+  .start label{display:grid;gap:.25rem;font-weight:600}
+  .start input{font:inherit;min-height:var(--hit);padding:.4rem .7rem;border:1px solid var(--ink);border-radius:var(--radius);background:var(--panel)}
+  .card-note{background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius);padding:.7rem .9rem;max-width:44rem}
+  .stage{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:.75rem;padding:.75rem;height:calc(100vh - 4.2rem)}
+  .guests{display:grid;grid-template-rows:1fr 1fr;gap:.75rem;min-height:0}
+  .pane{display:flex;flex-direction:column;border:1px solid var(--rule);border-radius:var(--radius);background:var(--panel);min-height:0;overflow:hidden}
+  .pane header{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.35rem .7rem;border-bottom:1px solid var(--rule);font-size:.9375rem}
+  .pane header a{color:var(--muted)}
+  .pane iframe{border:0;flex:1;width:100%;min-height:0;background:var(--paper)}
+  .hint{font-size:.9375rem;color:var(--muted);margin:0}
+  @media (max-width:60rem){.stage{grid-template-columns:1fr;height:auto}.pane iframe{height:85vh}.guests{grid-template-rows:auto}}
+</style>
+</head>
+<body>
+<header class="bar" style="max-width:none">
+  <strong class="brand">Flow</strong>
+  <p class="who" id="title">Публичное демо для жюри · трек «Интегратор»</p>
+  <ul id="modes" class="modes" aria-label="Режимы стенда"></ul>
+  <button id="again" type="button" hidden>Новое демо</button>
+</header>
+<p id="error" class="error" role="alert"></p>
+<main id="main" tabindex="-1">
+  <section id="intro" class="intro" aria-labelledby="h1">
+    <h1 id="h1">Отменённые часы фотостудии снова оплачены</h1>
+    <p class="lead">Бронь 16:00–19:00 отменили. Два клиента уже писали в чат: один хочет продлить съёмку, другой ищет белый фон после пяти до 4 000 ₽. Flow находит их, предлагает каждому свою цену, открывает счёт в ЮKassa через MCP и закрепляет бронь после подтверждённой оплаты.</p>
+    <ol class="steps">
+      <li>В окнах Алекса и Анны нажмите «Отправить»: это их сообщения студии.</li>
+      <li>Администратор нажимает «Отменить бронь». Агент сам предлагает Алексу 16:00–17:00 за 2 000 ₽, Анне 17:00–19:00 за 4 000 ₽ с предоплатой 2 000 ₽.</li>
+      <li>По желанию: у Анны «Бюджет 3 000 ₽», затем «Согласна до 4 000 ₽». Предложение исчезает и возвращается.</li>
+      <li>Оба нажимают «Принять предложение», затем «Открыть тестовую оплату».</li>
+      <li>Сверка идёт сама. У администратора: 3 ч, 6 000 ₽, поступило 4 000 ₽, остаток 2 000 ₽, в журнале видны вызовы MCP.</li>
+    </ol>
+    <p class="card-note" id="pay-note">Тестовый магазин ЮKassa, реальные деньги не списываются. Тестовая карта <b>5555 5555 5555 4477</b>, срок любой будущий, CVC любой.</p>
+    <form id="start" class="start">
+      <label id="code-wrap" hidden>Код доступа<input id="code" autocomplete="off" maxlength="200"></label>
+      <button class="primary" type="submit">Начать демо</button>
+    </form>
+    <p class="hint">У каждого посетителя своя песочница: данные других людей не видны. Песочница живёт 6 часов.</p>
+  </section>
+  <section id="stage" class="stage" hidden aria-label="Демо">
+    <div class="pane"><header><b>Администратор студии</b><a id="open-admin" target="_blank" rel="noreferrer">в отдельной вкладке</a></header><iframe id="f-admin" title="Администратор"></iframe></div>
+    <div class="guests">
+      <div class="pane"><header><b>Алекс, снимает до 16:00</b><a id="open-alex" target="_blank" rel="noreferrer">вкладка</a></header><iframe id="f-alex" title="Чат Алекса"></iframe></div>
+      <div class="pane"><header><b>Анна, ищет белый фон</b><a id="open-anna" target="_blank" rel="noreferrer">вкладка</a></header><iframe id="f-anna" title="Чат Анны"></iframe></div>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+function show(tokens) {
+  const s = tokens.studio;
+  for (const c of ["admin", "alex", "anna"]) {
+    const url = "/#token=" + encodeURIComponent(s[c]);
+    $("#f-" + c).src = url; $("#open-" + c).href = url;
+  }
+  $("#intro").hidden = true; $("#stage").hidden = false; $("#again").hidden = false;
+}
+const saved = sessionStorage.getItem("demo");
+fetch("/api/v1/public").then((r) => r.json()).then((p) => {
+  const items = [p.gateway === "mcp" ? ["live", "Оплата: тестовый магазин ЮKassa, MCP"] : ["sim", "Оплата: симулятор, денег нет"],
+    p.llm && p.llm.live ? ["live", "Агент: LLM " + String(p.llm.model).split("/").pop()] : ["sim", "Агент: сценарный разбор, не LLM"]];
+  $("#modes").innerHTML = items.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join("");
+  if (p.gateway !== "mcp") $("#pay-note").textContent = "Сейчас стенд работает в режиме симулятора: оплата кнопкой «Оплатить в симуляторе».";
+  $("#code-wrap").hidden = !p.code;
+  if (saved) show(JSON.parse(saved));
+}).catch(() => { $("#error").textContent = "Сервер недоступен, обновите страницу"; });
+$("#start").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#error").textContent = "";
+  const b = e.submitter || $("#start button"); b.disabled = true;
+  try {
+    const r = await fetch("/api/v1/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("#code").value }) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Ошибка " + r.status);
+    sessionStorage.setItem("demo", JSON.stringify(data)); show(data);
+  } catch (err) { $("#error").textContent = err.message; } finally { b.disabled = false; }
+});
+$("#again").addEventListener("click", () => { sessionStorage.removeItem("demo"); location.reload(); });
+</script>
+</body>
+</html>

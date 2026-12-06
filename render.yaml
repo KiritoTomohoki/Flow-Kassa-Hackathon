@@ -1,0 +1,36 @@
+# Render Blueprint for the public jury demo. Values marked sync: false are entered
+# in the Render dashboard and never stored in this repository.
+services:
+  - type: web
+    name: flow-demo
+    runtime: docker
+    plan: free
+    branch: flow/core
+    healthCheckPath: /api/v1/public
+    envVars:
+      - key: FLOW_ALLOWED_HOSTS
+        value: "*.onrender.com"
+      - key: FLOW_GATEWAY
+        value: mcp
+      - key: FLOW_AGENT
+        value: module
+      - key: YOOKASSA_SHOP_ID
+        value: "1548828"
+      - key: YOOKASSA_RECEIPT_TAX_SYSTEM_CODE
+        value: "2"
+      - key: YOOKASSA_RECEIPT_VAT_CODE
+        value: "1"
+      - key: YOOKASSA_TEST_RECEIPT_EMAIL
+        value: test@example.com
+      - key: FLOW_LLM_BASE_URL
+        value: https://routerai.ru/api/v1
+      - key: FLOW_LLM_MODEL
+        value: moonshotai/kimi-k3.1-pro
+      - key: FLOW_LLM_EXTRA
+        value: '{"reasoning":{"enabled":false}}'
+      - key: YOOKASSA_MCP_TOKEN
+        sync: false
+      - key: FLOW_LLM_API_KEY
+        sync: false
+      - key: FLOW_ACCESS_CODE
+        sync: false

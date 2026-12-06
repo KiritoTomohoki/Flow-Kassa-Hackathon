@@ -368,3 +368,30 @@ def test_pay_link_hosts():
     assert pay_link("https://yoomoney.ru/checkout/payments/v2/contract?orderId=1")
     for bad in ("http://yookassa.ru/x", "https://yookassa.ru.evil.com/x", "https://u@yookassa.ru/x", "https://evil.com/yookassa.ru"):
         assert not pay_link(bad), bad
+
+
+def test_public_sandboxes_are_isolated_and_limited(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLOW_PUBLIC", "1")
+    monkeypatch.setenv("FLOW_ACCESS_CODE", "jury")
+    monkeypatch.setenv("FLOW_SESSIONS_PER_IP_HOUR", "2")
+    with TestClient(build(tmp_path / "db", 0.1)) as client:
+        assert client.get("/api/v1/public").json()["code"] is True
+        assert client.post("/api/v1/sessions", json={"code": "nope"}).status_code == 403
+        a = client.post("/api/v1/sessions", json={"code": "jury"}).json()
+        b = client.post("/api/v1/sessions", json={"code": "jury"}).json()
+        assert client.post("/api/v1/sessions", json={"code": "jury"}).status_code == 429
+        assert a["studio"]["anna"] != b["studio"]["anna"] and set(a) == {"studio", "second"}
+
+        def call(tokens, c, path, body=None):
+            h = {"Authorization": "Bearer " + tokens[c], "Idempotency-Key": uid()}
+            url = "/api/v1/" + path
+            return client.post(url, headers=h, json=body) if body is not None else client.get(url, headers=h)
+
+        for m in demo:
+            assert call(a["studio"], m["customer_id"], "messages", {"text": m["text"]}).status_code == 200
+        assert call(a["studio"], "admin", "bookings/old/cancel", {}).status_code == 200
+        assert len(call(a["studio"], "admin", "state").json()["offers"]) == 2
+        other = call(b["studio"], "admin", "state").json()
+        assert other["messages"] == [] and other["offers"] == []
+        assert other["bookings"][1]["status"] == "confirmed"
+        assert client.get("/demo").status_code == 200
