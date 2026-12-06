@@ -61,7 +61,7 @@ def view(d, c, agent, llm):
     return state
 
 
-def describe(d, i):
+def describe(d, i, short=False):
     if i.kind == "extend":
         what = f"продление на {i.hours} ч сразу после текущей съёмки"
     else:
@@ -70,7 +70,7 @@ def describe(d, i):
         what += ", белый фон"
     if i.budget:
         what += f", бюджет до {rub(i.budget)}"
-    return what + ". Цену и свободные часы проверяет сервер"
+    return what if short else what + ". Цену и свободные часы проверяет сервер"
 
 
 RECEIPT_ENV = (
@@ -305,21 +305,20 @@ def build(path=None, interval=2):
                         "Языковая модель не ответила. Сообщение не сохранено, "
                         "цены и брони не изменились. Отправьте ещё раз.",
                     ) from None
-                source = (
-                    "LLM " + llm_info["model"]
-                    if llm_info["live"]
-                    else "сценарный разбор"
-                )
+                source = "ИИ-агент" if llm_info["live"] else "Сценарный разбор"
                 if isinstance(intent, Clarification):
                     d["queue"].pop(c, None)
                     reply = intent.question
+                    understood = "не хватает данных, задаю уточняющий вопрос"
                     event(d, "agent", f"{source}: не хватает данных, уточняем: «{reply}»", c)
                 else:
                     d["queue"][c] = asdict(intent)
-                    reply = "Заявка в очереди"
+                    reply = "Заявка принята. Предложу время, как только оно освободится"
+                    understood = describe(d, intent, short=True)
                     event(d, "agent", f"{source}: {describe(d, intent)}", c)
                 m = dict(
-                    id=uid(), branch_id=b, customer_id=c, text=body.text, reply=reply
+                    id=uid(), branch_id=b, customer_id=c, text=body.text, reply=reply,
+                    understood=understood, source=source,
                 )
                 d["messages"].append(m)
                 d["dirty"] = True

@@ -55,12 +55,15 @@ def run(folder, shots=None):
                 alex, anna, admin = page("alex", width=375), page("anna"), page("admin")
                 expect(admin.locator("#modes")).to_contain_text("симулятор")
                 for p in (alex, anna):
+                    assert p.locator("#text").input_value() == ""  # free text, no canned request
+                    click(p, "Подставить пример")
                     click(p, "Отправить")
-                    expect(p.locator("#thread")).to_contain_text("Заявка в очереди")
+                    expect(p.locator("#thread")).to_contain_text("Заявка принята")
+                    expect(p.locator("#thread")).to_contain_text("Разбор" if not live else "ИИ понял")
                 click(admin, "Отменить бронь")
                 expect(alex.locator("#offers")).to_contain_text("Продление в том же зале")
                 expect(anna.locator("#offers")).to_contain_text("Белый фон")
-                expect(anna.locator("#modes")).to_contain_text("kimi" if live else "не LLM")
+                expect(anna.locator("#modes")).to_contain_text("ИИ-агент" if live else "не LLM")
                 # budget change removes the 4 000 ₽ offer until consent
                 anna.locator("#text").fill("Теперь до 3 000 ₽")
                 click(anna, "Отправить")
@@ -95,6 +98,7 @@ def run(folder, shots=None):
                     anna.screenshot(path=f"{shots}/guest-anna.png", full_page=True)
                 # second branch: its own tariff, 1 500 ₽/h (2 ч = 3 000 ₽), 30% = 900 ₽
                 second, g2 = page("admin", "second"), page("anna", "second")
+                click(g2, "Подставить пример")
                 click(g2, "Отправить")
                 click(second, "Отменить бронь")
                 expect(g2.locator("#offers")).to_contain_text("3 000 ₽")

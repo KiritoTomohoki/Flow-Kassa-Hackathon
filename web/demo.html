@@ -16,6 +16,9 @@
   .start{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end;margin:1rem 0}
   .start label{display:grid;gap:.25rem;font-weight:600}
   .start input{font:inherit;min-height:var(--hit);padding:.4rem .7rem;border:1px solid var(--ink);border-radius:var(--radius);background:var(--panel)}
+  .ai-box{background:var(--panel);border:1px solid var(--accent-line);border-radius:var(--radius);padding:.9rem 1.1rem;max-width:44rem;margin:0 0 1rem}
+  .ai-box h2{margin:0 0 .4rem;font-size:var(--step-2)}
+  .ai-box p{margin:.35rem 0}
   .card-note{background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius);padding:.7rem .9rem;max-width:44rem}
   .stage{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:.75rem;padding:.75rem;height:calc(100vh - 4.2rem)}
   .guests{display:grid;grid-template-rows:1fr 1fr;gap:.75rem;min-height:0}
@@ -30,7 +33,7 @@
 <body>
 <header class="bar" style="max-width:none">
   <strong class="brand">Flow</strong>
-  <p class="who" id="title">Публичное демо для жюри · трек «Интегратор»</p>
+  <p class="who" id="title">Повторная продажа отменённых часов фотостудии · демо для жюри хакатона ЮKassa MCP</p>
   <ul id="modes" class="modes" aria-label="Режимы стенда"></ul>
   <button id="again" type="button" hidden>Новое демо</button>
 </header>
@@ -39,19 +42,24 @@
   <section id="intro" class="intro" aria-labelledby="h1">
     <h1 id="h1">Отменённые часы фотостудии снова оплачены</h1>
     <p class="lead">Бронь 16:00–19:00 отменили. Два клиента уже писали в чат: один хочет продлить съёмку, другой ищет белый фон после пяти до 4 000 ₽. Flow находит их, предлагает каждому свою цену, открывает счёт в ЮKassa через MCP и закрепляет бронь после подтверждённой оплаты.</p>
+    <div class="ai-box">
+      <h2>Где работает ИИ</h2>
+      <p>Клиенты пишут студии обычным текстом. Языковая модель сама понимает, что нужно: продлить съёмку или забронировать заново, с какого часа, на сколько, какой фон и бюджет. Под каждым сообщением видно, что именно понял ИИ. Затем агент сопоставляет заявки с освободившимися часами и предлагает каждому своё время. Цену, свободные часы и статус оплаты проверяет сервер, поэтому текст клиента не может их изменить.</p>
+      <p>Поля сообщений пустые: напишите запрос своими словами, например «Можно задержаться ещё на часик, если после нас никого?» или «Нужен белый фон после пяти часа на два, максимум четыре тысячи». Кнопка «Подставить пример» вставляет готовую фразу.</p>
+    </div>
     <ol class="steps">
-      <li>В окнах Алекса и Анны нажмите «Отправить»: это их сообщения студии.</li>
-      <li>Администратор нажимает «Отменить бронь». Агент сам предлагает Алексу 16:00–17:00 за 2 000 ₽, Анне 17:00–19:00 за 4 000 ₽ с предоплатой 2 000 ₽.</li>
-      <li>По желанию: у Анны «Бюджет 3 000 ₽», затем «Согласна до 4 000 ₽». Предложение исчезает и возвращается.</li>
+      <li>Напишите сообщения от лица Алекса и Анны и нажмите «Отправить».</li>
+      <li>Администратор нажимает «Отменить бронь» 16:00–19:00. Агент сам предлагает подходящим клиентам свои часы и объясняет почему.</li>
+      <li>Напишите Анне «Теперь до 3 000 ₽»: предложение за 4 000 ₽ исчезнет, агент спросит про бюджет. «Согласна до 4 000 ₽» вернёт его.</li>
       <li>Оба нажимают «Принять предложение», затем «Открыть тестовую оплату».</li>
-      <li>Сверка идёт сама. У администратора: 3 ч, 6 000 ₽, поступило 4 000 ₽, остаток 2 000 ₽, в журнале видны вызовы MCP.</li>
+      <li>Оплата сверяется сама. У администратора видно, сколько часов снова продано, сколько денег пришло и сколько осталось доплатить, а в журнале решений видны вызовы ЮKassa MCP.</li>
     </ol>
     <p class="card-note" id="pay-note">Тестовый магазин ЮKassa, реальные деньги не списываются. Тестовая карта <b>5555 5555 5555 4477</b>, срок любой будущий, CVC любой.</p>
     <form id="start" class="start">
       <label id="code-wrap" hidden>Код доступа<input id="code" autocomplete="off" maxlength="200"></label>
       <button class="primary" type="submit">Начать демо</button>
     </form>
-    <p class="hint">У каждого посетителя своя песочница: данные других людей не видны. Песочница живёт 6 часов.</p>
+    <p class="hint">У каждого посетителя своя песочница, данные других людей не видны. Песочница живёт 6 часов. Регистрация и код не нужны.</p>
   </section>
   <section id="stage" class="stage" hidden aria-label="Демо">
     <div class="pane"><header><b>Администратор студии</b><a id="open-admin" target="_blank" rel="noreferrer">в отдельной вкладке</a></header><iframe id="f-admin" title="Администратор"></iframe></div>
@@ -76,7 +84,7 @@ function show(tokens) {
 const saved = sessionStorage.getItem("demo");
 fetch("/api/v1/public").then((r) => r.json()).then((p) => {
   const items = [p.gateway === "mcp" ? ["live", "Оплата: тестовый магазин ЮKassa, MCP"] : ["sim", "Оплата: симулятор, денег нет"],
-    p.llm && p.llm.live ? ["live", "Агент: LLM " + String(p.llm.model).split("/").pop()] : ["sim", "Агент: сценарный разбор, не LLM"]];
+    p.llm && p.llm.live ? ["live", "ИИ-агент: языковая модель"] : ["sim", "Агент: сценарный разбор, не LLM"]];
   $("#modes").innerHTML = items.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join("");
   if (p.gateway !== "mcp") $("#pay-note").textContent = "Сейчас стенд работает в режиме симулятора: оплата кнопкой «Оплатить в симуляторе».";
   $("#code-wrap").hidden = !p.code;

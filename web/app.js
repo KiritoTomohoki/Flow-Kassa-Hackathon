@@ -40,7 +40,7 @@ function put(sel, html) { if (last[sel] !== html) { $(sel).innerHTML = html; las
 function modes(s) {
   const llm = s.llm || {};
   const agent = s.agent === "fixture" ? ["sim", "Агент: сценарные реплики ядра"]
-    : llm.live ? ["live", "Агент: LLM " + String(llm.model || "").split("/").pop()]
+    : llm.live ? ["live", "ИИ-агент: языковая модель разбирает сообщения"]
     : ["sim", "Агент: сценарный разбор, не LLM"];
   const items = [
     s.gateway === "fixture" ? ["sim", "Оплата: симулятор, денег нет"] : ["live", "Оплата: тестовый магазин ЮKassa, MCP"],
@@ -93,13 +93,15 @@ function checkoutLine(s, x) {
 }
 const review = (x) => x.review_required ? `<small class="warn-text">Ответ ЮKassa не получен. Счёт повторно не создаём, часы удерживаются до сверки.</small>` : "";
 
+const understood = (m) => m.understood ? `<span class="ai">${esc(m.source === "ИИ-агент" ? "ИИ понял" : "Разбор")}: ${esc(m.understood)}</span>` : "";
+
 function renderGuest(s) {
   $("#admin").hidden = true; $("#guest").hidden = false;
   put("#rules-g", rules(s));
   const open = s.offers.filter((o) => o.status === "open");
   const thread = s.messages.flatMap((m) => [
     `<div class="bubble me">${esc(m.text)}</div>`,
-    `<div class="bubble"><small>Flow</small>${esc(m.reply)}</div>`,
+    `<div class="bubble"><small>Flow</small>${esc(m.reply)}${understood(m)}</div>`,
   ]);
   put("#thread", thread.length ? thread.join("") : `<p class="empty">Напишите, что нужно. Агент ответит и предложит часы, когда они освободятся.</p>`);
   put("#offers", open.map((o) => `<div class="card"><div class="body"><strong>${esc(day(o.start))}, ${esc(span(o))}</strong>
@@ -120,11 +122,13 @@ function renderGuest(s) {
   const q = $("#quick");
   if (!q.dataset.ready) {
     const base = s.customer_id === "alex" ? "Если после нас будет свободно, продлите ещё на час" : "В день съёмки нужен белый фон с 17:00 на два часа до 4 000 ₽";
-    const items = [["Пример запроса", base]];
+    const items = [["Подставить пример", base]];
     if (s.customer_id !== "alex") items.push(["Бюджет 3 000 ₽", "Теперь до 3 000 ₽"], ["Согласна до 4 000 ₽", "Согласна до 4 000 ₽"]);
     q.innerHTML = items.map(([l, t]) => `<button type="button" data-fill="${esc(t)}">${esc(l)}</button>`).join("");
     q.dataset.ready = "1";
-    if (!$("#text").value) $("#text").value = base;
+    $("#text").placeholder = s.customer_id === "alex"
+      ? "Своими словами, например: «Можно задержаться у вас ещё на часик?»"
+      : "Своими словами, например: «Нужен белый фон после пяти часа на два, не дороже четырёх тысяч»";
   }
 }
 
@@ -158,7 +162,7 @@ function renderAdmin(s, r) {
   put("#deals", deals.length ? deals.join("") : `<p class="empty">Предложений пока нет. Они появятся после отмены брони.</p>`);
   const by = {};
   for (const m of s.messages) (by[m.customer_id] ||= []).push(m);
-  put("#chats", Object.keys(by).length ? Object.entries(by).map(([c, ms]) => `<div class="chat"><h3>${esc(name(c))}</h3>${ms.map((m) => `<div class="bubble me">${esc(m.text)}</div><div class="bubble"><small>Flow</small>${esc(m.reply)}</div>`).join("")}</div>`).join("")
+  put("#chats", Object.keys(by).length ? Object.entries(by).map(([c, ms]) => `<div class="chat"><h3>${esc(name(c))}</h3>${ms.map((m) => `<div class="bubble me">${esc(m.text)}</div><div class="bubble"><small>Flow</small>${esc(m.reply)}${understood(m)}</div>`).join("")}</div>`).join("")
     : `<p class="empty">Клиенты ещё не писали.</p>`);
 }
 
