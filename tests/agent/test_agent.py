@@ -118,3 +118,29 @@ def test_full_story_with_module_agent(tmp_path, monkeypatch):
         assert [o["customer_id"] for o in s.call("admin", "state")["offers"] if o["status"] == "open"] == ["alex"]
         s.call("anna", "messages", {"text": "Согласна до 4 000 ₽"})
         assert len([o for o in s.call("admin", "state")["offers"] if o["status"] == "open"]) == 2
+
+
+def test_loads_json_tolerates_fence():
+    from flow.agent.agent import loads_json
+
+    assert loads_json('```json\n{"a": 1}\n```') == {"a": 1}
+    assert loads_json('{"a": 2}') == {"a": 2}
+
+
+def test_llm_request_shape(monkeypatch):
+    import httpx
+
+    from flow.agent.agent import LLM
+
+    seen = {}
+
+    def handler(req):
+        seen["auth"], seen["url"] = req.headers["authorization"], str(req.url)
+        seen["body"] = req.content.decode()
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"action":"clarify","question":"Когда?"}'}}]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    out = run(LLM("https://x.test/api/v1/", "moonshotai/kimi-k3.1-pro", "KEY").extract(["a"], "b", "Europe/Moscow", False))
+    assert out["question"] == "Когда?" and seen["url"] == "https://x.test/api/v1/chat/completions"
+    assert 'moonshotai/kimi-k3.1-pro' in seen["body"] and "KEY" not in seen["body"]

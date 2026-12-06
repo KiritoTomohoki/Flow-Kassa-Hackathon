@@ -1,9 +1,10 @@
 """BookingAgent. A language model extracts the request; the schedule is applied by code.
 
 Env (no secrets in the browser, the key is server-only):
-  FLOW_LLM_BASE_URL  OpenAI-compatible base, e.g. https://api.example/v1 or http://127.0.0.1:11434/v1
+  FLOW_LLM_BASE_URL  OpenAI-compatible base, e.g. https://routerai.ru/api/v1 or http://127.0.0.1:11434/v1
   FLOW_LLM_API_KEY   optional for local endpoints
-  FLOW_LLM_MODEL     model name, required with the base URL
+  FLOW_LLM_MODEL     model name (RouterAI Kimi: moonshotai/kimi-k3.1-pro), required with the base URL
+  FLOW_LLM_TEMPERATURE / FLOW_LLM_MAX_TOKENS  optional
 Without base URL + model the agent replays the scripted parser and marks every
 reason it writes with REPLAY_MARK so the screen shows it is not a live model.
 """
@@ -32,6 +33,15 @@ SYSTEM = (
 )
 
 
+def loads_json(text):
+    """Models sometimes wrap JSON in a fence or prose; take the first object."""
+    text = text.strip()
+    if not text.startswith("{"):
+        a, b = text.find("{"), text.rfind("}")
+        text = text[a : b + 1] if a >= 0 < b else text
+    return json.loads(text)
+
+
 def rub(k):
     return f"{k // 100:,}".replace(",", " ") + " ₽"
 
@@ -44,20 +54,23 @@ class LLM:
         msg = {"timezone": tz, "client_already_booked_before": has_current,
                "history": history, "message": text}
         headers = {"Authorization": "Bearer " + self.key} if self.key else {}
-        async with httpx.AsyncClient(timeout=20) as c:
+        body = dict(
+            model=self.model,
+            max_tokens=int(os.getenv("FLOW_LLM_MAX_TOKENS", "600")),
+            response_format={"type": "json_object"},
+            messages=[{"role": "system", "content": SYSTEM},
+                      {"role": "user", "content": json.dumps(msg, ensure_ascii=False)}],
+        )
+        if os.getenv("FLOW_LLM_TEMPERATURE"):
+            body["temperature"] = float(os.environ["FLOW_LLM_TEMPERATURE"])
+        async with httpx.AsyncClient(timeout=22) as c:
             r = await c.post(
                 self.base + "/chat/completions",
                 headers=headers,
-                json=dict(
-                    model=self.model,
-                    temperature=0,
-                    response_format={"type": "json_object"},
-                    messages=[{"role": "system", "content": SYSTEM},
-                              {"role": "user", "content": json.dumps(msg, ensure_ascii=False)}],
-                ),
+                json=body,
             )
             r.raise_for_status()
-        return json.loads(r.json()["choices"][0]["message"]["content"])
+        return loads_json(r.json()["choices"][0]["message"]["content"])
 
 
 def make_agent():
