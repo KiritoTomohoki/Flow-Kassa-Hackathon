@@ -19,6 +19,14 @@ SHA версии защиты указывается при сдаче (`git rev
 | Настоящий тестовый MCP ЮKassa, магазин 1548828 | `tools/list` (9 инструментов, хеши схем совпали с [выжимкой](work/docs-analysis/payments-mcp-live-1548828.md)), чтения, 3 счёта с чеком, 3 тестовые оплаты, сверка, возврат | `.venv/bin/python -m flow.payments --check-reads`, `FLOW_GATEWAY=mcp ./demo` |
 | Kimi и MCP вместе через `./demo` | полный путь от сообщений до отчёта и возврата, см. ниже | `FLOW_GATEWAY=mcp ./demo` с обоими файлами настроек |
 
+### Публичное демо
+
+https://flow-demo-ulfw.onrender.com (Render, Docker, секреты в настройках хостинга).
+6 декабря 10:47–10:52 МСК в отдельной песочнице: Kimi разобрала сообщения и смену бюджета,
+два `create_invoice → pending`, оплата тестовой картой, автоматическая сверка
+`get_invoice → paid`, бронь 17:00–19:00 подтверждена, отчёт песочницы 2 ч / 4 000 / 2 000 / 2 000
+(оплачен один счёт из двух). Песочницы изолированы (test_public_sandboxes_are_isolated_and_limited).
+
 ### Совместный прогон Kimi и MCP
 
 `FLOW_GATEWAY=mcp ./demo`, свежая база, `FLOW_OLD_TEST_PAYMENT_ID` = тестовый платёж
