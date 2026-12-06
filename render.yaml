@@ -1,5 +1,6 @@
 # Render Blueprint for the public jury demo. Values marked sync: false are entered
 # in the Render dashboard and never stored in this repository.
+# Optional: add FLOW_ACCESS_CODE in the dashboard to require a code for new sandboxes.
 services:
   - type: web
     name: flow-demo
@@ -31,6 +32,4 @@ services:
       - key: YOOKASSA_MCP_TOKEN
         sync: false
       - key: FLOW_LLM_API_KEY
-        sync: false
-      - key: FLOW_ACCESS_CODE
         sync: false
