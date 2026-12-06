@@ -1,0 +1,4 @@
+mcp==1.26.0
+httpx>=0.27.1,<1
+jsonschema>=4.22,<5
+referencing>=0.35,<1
