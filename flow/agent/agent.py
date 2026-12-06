@@ -4,7 +4,7 @@ Env (no secrets in the browser, the key is server-only):
   FLOW_LLM_BASE_URL  OpenAI-compatible base, e.g. https://routerai.ru/api/v1 or http://127.0.0.1:11434/v1
   FLOW_LLM_API_KEY   optional for local endpoints
   FLOW_LLM_MODEL     model name (RouterAI Kimi: moonshotai/kimi-k3.1-pro), required with the base URL
-  FLOW_LLM_TEMPERATURE / FLOW_LLM_MAX_TOKENS  optional
+  FLOW_LLM_TEMPERATURE / FLOW_LLM_MAX_TOKENS / FLOW_LLM_EXTRA (JSON merged into the request)  optional
 Without base URL + model the agent replays the scripted parser and marks every
 reason it writes with REPLAY_MARK so the screen shows it is not a live model.
 """
@@ -63,13 +63,18 @@ class LLM:
         )
         if os.getenv("FLOW_LLM_TEMPERATURE"):
             body["temperature"] = float(os.environ["FLOW_LLM_TEMPERATURE"])
-        async with httpx.AsyncClient(timeout=22) as c:
-            r = await c.post(
-                self.base + "/chat/completions",
-                headers=headers,
-                json=body,
-            )
-            r.raise_for_status()
+        if os.getenv("FLOW_LLM_EXTRA"):  # provider switches, e.g. {"reasoning":{"enabled":false}}
+            body.update(json.loads(os.environ["FLOW_LLM_EXTRA"]))
+        # The core allows 25 s per message: two attempts of 10 s each.
+        for attempt in (1, 2):
+            try:
+                async with httpx.AsyncClient(timeout=10) as c:
+                    r = await c.post(self.base + "/chat/completions", headers=headers, json=body)
+                    r.raise_for_status()
+                break
+            except httpx.HTTPError:
+                if attempt == 2:
+                    raise
         return loads_json(r.json()["choices"][0]["message"]["content"])
 
 

@@ -22,6 +22,7 @@
 **RouterAI (Kimi K3.1 Pro).** `FLOW_LLM_BASE_URL=https://routerai.ru/api/v1`, `FLOW_LLM_MODEL=moonshotai/kimi-k3.1-pro`
 (id взят со страницы модели), ключ в `FLOW_LLM_API_KEY`. Храните их в `~/.flow-secrets/llm.env` вне репозитория и подключайте
 `set -a; . ~/.flow-secrets/llm.env; set +a; FLOW_AGENT=module ./demo`. Проверка endpoint: `python -m flow.agent.check`.
+Для скорости отключите рассуждения: `FLOW_LLM_EXTRA='{"reasoning":{"enabled":false}}'` (проверено на RouterAI: 2–3 с вместо 4–20 с, `response_format=json_object` принимается).
 Ответ модели допускает обёртку в кодовый блок, JSON затем проверяется строго.
 
 **Что нужно для live-LLM.** Endpoint команды (или локальный совместимый) и имя модели.
